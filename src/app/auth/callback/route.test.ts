@@ -15,7 +15,10 @@ vi.mock("@/lib/supabase/config", () => ({
 }));
 import { GET } from "./route";
 describe("PKCE callback", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
   it("rejects missing and expired codes with a safe notice", async () => {
     let response = await GET(
       new NextRequest("https://hostile.example/auth/callback"),
@@ -52,6 +55,33 @@ describe("PKCE callback", () => {
     );
     expect(response.headers.get("location")).toBe(
       "https://app.example/auth/reset-password?locale=fr",
+    );
+  });
+  it.each([
+    ["pkce_code_verifier_not_found", "missing_verifier"],
+    ["bad_code_verifier", "verifier_mismatch"],
+    ["flow_state_expired", "expired_flow"],
+    ["flow_state_not_found", "missing_or_consumed_flow"],
+    ["private-provider-payload", "exchange_failed"],
+  ])("logs only a fixed category for %s", async (code, category) => {
+    exchange.mockResolvedValue({
+      error: { code, message: "private-provider-message" },
+    });
+    for (const locale of ["fr", "en"]) {
+      const response = await GET(
+        new NextRequest(
+          `https://app.example/auth/callback?code=private-code&next=%2Fauth%2Freset-password&locale=${locale}`,
+        ),
+      );
+      expect(response.headers.get("location")).toBe(
+        `https://app.example/login?notice=invalidLink&locale=${locale}`,
+      );
+      expect(console.warn).toHaveBeenLastCalledWith(
+        JSON.stringify({ event: "auth.callback.failed", category }),
+      );
+    }
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+      "private-",
     );
   });
 });
