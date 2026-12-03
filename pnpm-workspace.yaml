@@ -8,6 +8,9 @@ confirmModulesPurge: false
 
 # Minimum security patches; remove each override when parent ranges resolve safely.
 overrides:
+  # Targeted Dec 2026 security floor; normal targeted refresh retained 11.0.5.
+  # Remove when parent ranges resolve >=11.0.8 without this floor; leave v3 alone.
+  "minimatch@>=11.0.0 <11.0.8": 11.0.8
   "vite@>=8.3.0 <8.3.3": 8.3.3
   "undici@>=8.0.0 <8.12.2": 8.12.2
   "source-map-js@>=1.0.0 <1.2.2": 1.2.2
