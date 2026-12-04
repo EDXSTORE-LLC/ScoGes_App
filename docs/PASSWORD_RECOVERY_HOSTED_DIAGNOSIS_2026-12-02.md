@@ -2,6 +2,57 @@
 
 Status: **BLOCKED — diagnostic instrumentation only; no recovery fix claimed.**
 
+## Bounded correlation instrumentation — 2026-12-04
+
+Owner-authorized diagnostic update retains recovery semantics. Each recovery
+server-action entry receives a fresh UUID and timestamp. Fixed events
+`auth.recovery.request.entered`, `auth.recovery.request.supabase_start` and
+`auth.recovery.request.supabase_result` correlate one invocation with its single
+provider call. Results contain only success, fixed category and duration. Entry
+metadata contains fixed user-agent classifications and Origin/Referer match,
+server-action and fetch-mode booleans. These client-controlled observations are
+not authorization or proof of a human/scanner identity.
+
+Callback events `auth.callback.exchange_start`, `auth.callback.exchange_success`
+and `auth.callback.exchange_failed` share a separate generated callback UUID.
+They observe expected verifier-cookie **name presence**, code presence and flow-ID
+presence only. Name presence does not establish a nonempty, valid or selected
+verifier. No values, hashes, raw headers, URLs, email addresses, provider messages,
+tokens or cookie names enter these events. Existing fixed failure categories and
+FR/EN safe redirects remain unchanged. Unexpected exceptions are logged under a
+fixed failure category and rethrown, preserving existing failure behavior.
+
+Action IDs and callback IDs are intentionally independent: no extra cookie or
+callback parameter links them. Use timestamp and the hosting platform's request
+grouping to correlate them; do not claim deterministic cross-system identity from
+timestamps alone. No flow-ID experimental feature, retry, cookie behavior,
+Supabase setting, email template, rate limit or redirect allowlist changes.
+
+Read-only evidence for December 3 confirms two distinct recovery requests for the
+same synthetic account, with matching server-fetch user agents. The second
+request follows the first `expired_flow` callback and cannot explain that first
+failure. The request initiator remains unproven; do not attribute it to the owner.
+The SDK can remove verifier state on exchange error, and a new recovery request
+replaces its legacy/latest verifier. Those mechanisms are not themselves proof
+of what produced the observed later `missing_verifier` callback.
+
+The older verification/audit statements below are historical. Dependency
+remediation was subsequently merged in PR #15; synchronized head `5f71802` passed
+CI #116 with a zero-finding audit. This instrumentation requires its own complete
+current-head validation before it is considered ready for another separately
+authorized hosted attempt. PR #14 remains Draft; no hosted recovery request is
+authorized by implementing these diagnostics.
+
+Local instrumentation verification: frozen install, changed-file formatting,
+lint, route generation, typecheck, 14 CI guards, 275 unit/contract tests and a
+production build passed in an isolated clean worktree. Ten local production-mode
+public/Auth/header browser checks passed without a recovery email. Audit reports
+zero findings at every severity. Local Docker is unavailable; the complete
+disposable Supabase, migration/replay, tenant/authorization, Redis, SMTP, secret
+scan and full browser gates must run on the new-head CI, not be inferred from
+these local checks. Existing `debug.log` remains outside the commit and its
+SHA-256 is unchanged from the pre-edit observation.
+
 ## Reproduction and evidence
 
 The single fresh request for the owner-approved tagged English synthetic account

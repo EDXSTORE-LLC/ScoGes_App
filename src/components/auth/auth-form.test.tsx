@@ -7,11 +7,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-const { signup } = vi.hoisted(() => ({ signup: vi.fn() }));
+const { signup, recovery } = vi.hoisted(() => ({
+  signup: vi.fn(),
+  recovery: vi.fn(),
+}));
 vi.mock("@/modules/identity/actions", () => ({
   signUpAction: signup,
   signInAction: vi.fn(),
-  requestPasswordResetAction: vi.fn(),
+  requestPasswordResetAction: recovery,
   updatePasswordAction: vi.fn(),
 }));
 vi.mock("@/modules/identity/invitation-actions", () => ({
@@ -21,6 +24,33 @@ vi.mock("@/modules/identity/invitation-actions", () => ({
 import { AuthForm } from "./auth-form";
 import { authText } from "@/modules/identity/auth-messages";
 afterEach(cleanup);
+
+it("submits recovery once, disables pending submission and does not resend on success rerender", async () => {
+  recovery.mockClear();
+  let complete!: (value: { ok: boolean; message: string }) => void;
+  recovery.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+  );
+  const { rerender } = render(<AuthForm mode="recovery" locale="en" />);
+  expect(recovery).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(authText("en", "email")), {
+    target: { value: "synthetic@example.invalid" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: authText("en", "submit") }),
+  );
+  await waitFor(() => expect(recovery).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("button")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button"));
+  expect(recovery).toHaveBeenCalledTimes(1);
+  complete({ ok: true, message: authText("en", "checkEmail") });
+  await waitFor(() => expect(screen.getByRole("button")).not.toBeDisabled());
+  rerender(<AuthForm mode="recovery" locale="en" />);
+  expect(recovery).toHaveBeenCalledTimes(1);
+});
 
 for (const locale of ["fr", "en"] as const) {
   it.each(["signup", "reset"] as const)(

@@ -3,6 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAppUrl } from "@/lib/supabase/config";
 import { authDestination } from "@/modules/identity/auth-navigation";
+import {
+  diagnosticId,
+  exchangeCategory,
+  reportAuthDiagnostic,
+  verifierObservation,
+} from "@/modules/identity/auth-diagnostics";
 
 // Fixed categories only: callback URLs, codes, cookie values and provider messages
 // can contain credentials and must never enter application logs.
@@ -28,22 +34,47 @@ export async function GET(request: NextRequest) {
       return response;
     }
     const flowId = request.nextUrl.searchParams.get("sb_flow_id");
-    const { error } = await supabase.auth.exchangeCodeForSession(
+    const diagnostic = diagnosticId();
+    const observation = verifierObservation(
+      request.cookies.getAll().map(({ name }) => name),
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
       code,
-      flowId && flowId.length <= 128 ? { flowId } : undefined,
+      flowId,
     );
-    if (!error) destination = `${next}?locale=${locale}`;
-    else {
-      const category =
-        error.code === "pkce_code_verifier_not_found"
-          ? "missing_verifier"
-          : error.code === "bad_code_verifier"
-            ? "verifier_mismatch"
-            : error.code === "flow_state_expired"
-              ? "expired_flow"
-              : error.code === "flow_state_not_found"
-                ? "missing_or_consumed_flow"
-                : "exchange_failed";
+    reportAuthDiagnostic(diagnostic, {
+      event: "auth.callback.exchange_start",
+      observation,
+    });
+    let result: Awaited<
+      ReturnType<typeof supabase.auth.exchangeCodeForSession>
+    >;
+    try {
+      result = await supabase.auth.exchangeCodeForSession(
+        code,
+        flowId && flowId.length <= 128 ? { flowId } : undefined,
+      );
+    } catch (error) {
+      reportAuthDiagnostic(diagnostic, {
+        event: "auth.callback.exchange_failed",
+        category: "exchange_failed",
+        observation,
+      });
+      throw error;
+    }
+    const { error } = result;
+    if (!error) {
+      destination = `${next}?locale=${locale}`;
+      reportAuthDiagnostic(diagnostic, {
+        event: "auth.callback.exchange_success",
+        observation,
+      });
+    } else {
+      const category = exchangeCategory(error.code);
+      reportAuthDiagnostic(diagnostic, {
+        event: "auth.callback.exchange_failed",
+        category,
+        observation,
+      });
       reportCallbackFailure(category);
     }
   } else {

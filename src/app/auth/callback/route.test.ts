@@ -4,10 +4,13 @@ vi.mock("@/lib/security/request-limit", () => ({
 }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-const { exchange } = vi.hoisted(() => ({ exchange: vi.fn() }));
+const { exchange, recovery } = vi.hoisted(() => ({
+  exchange: vi.fn(),
+  recovery: vi.fn(),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
-    auth: { exchangeCodeForSession: exchange },
+    auth: { exchangeCodeForSession: exchange, resetPasswordForEmail: recovery },
   })),
 }));
 vi.mock("@/lib/supabase/config", () => ({
@@ -18,6 +21,7 @@ describe("PKCE callback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
   });
   it("rejects missing and expired codes with a safe notice", async () => {
     let response = await GET(
@@ -56,6 +60,45 @@ describe("PKCE callback", () => {
     expect(response.headers.get("location")).toBe(
       "https://app.example/auth/reset-password?locale=fr",
     );
+    expect(recovery).not.toHaveBeenCalled();
+    const events = vi
+      .mocked(console.info)
+      .mock.calls.map(([line]) => JSON.parse(line as string));
+    expect(events.map((e) => e.event)).toEqual([
+      "auth.callback.exchange_start",
+      "auth.callback.exchange_success",
+    ]);
+    expect(events[0].diagnosticId).toBe(events[1].diagnosticId);
+  });
+  it("observes verifier cookie presence without emitting any cookie or code contents", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
+    exchange.mockResolvedValue({
+      error: { code: "bad_code_verifier", message: "private-provider" },
+    });
+    const request = new NextRequest(
+      "https://app.example/auth/callback?code=private-code&sb_flow_id=private-flow",
+      {
+        headers: {
+          cookie:
+            "sb-project-auth-token-code-verifier=private-verifier; unrelated=private-cookie",
+        },
+      },
+    );
+    await GET(request);
+    const events = vi
+      .mocked(console.info)
+      .mock.calls.map(([line]) => JSON.parse(line as string));
+    expect(events[0].observation).toMatchObject({
+      legacyVerifierPresent: true,
+      codePresent: true,
+      flowIdPresent: true,
+    });
+    expect(events[1]).toMatchObject({
+      event: "auth.callback.exchange_failed",
+      category: "verifier_mismatch",
+    });
+    expect(JSON.stringify(events)).not.toContain("private-");
+    vi.unstubAllEnvs();
   });
   it.each([
     ["pkce_code_verifier_not_found", "missing_verifier"],
@@ -81,6 +124,9 @@ describe("PKCE callback", () => {
       );
     }
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+      "private-",
+    );
+    expect(JSON.stringify(vi.mocked(console.info).mock.calls)).not.toContain(
       "private-",
     );
   });
