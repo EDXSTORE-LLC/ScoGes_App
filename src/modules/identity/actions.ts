@@ -2,7 +2,12 @@
 import { requestLimit } from "@/lib/security/request-limit";
 import { localizedPath } from "@/i18n/navigation";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import {
+  diagnosticId,
+  reportAuthDiagnostic,
+  requestObservation,
+} from "./auth-diagnostics";
 import { redirect } from "next/navigation";
 import { getAppUrl } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -122,6 +127,17 @@ export async function requestPasswordResetAction(
   _: AuthActionState,
   form: FormData,
 ): Promise<AuthActionState> {
+  const diagnostic = diagnosticId();
+  let observation = requestObservation(new Headers(), getAppUrl());
+  try {
+    observation = requestObservation(await headers(), getAppUrl());
+  } catch {
+    /* Missing diagnostic headers must not alter recovery behavior. */
+  }
+  reportAuthDiagnostic(diagnostic, {
+    event: "auth.recovery.request.entered",
+    observation,
+  });
   const parsed = emailSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return authReply(form, false, "invalid");
   const limit = await requestLimit("recovery");
@@ -133,10 +149,36 @@ export async function requestPasswordResetAction(
     );
   const supabase = await createSupabaseServerClient();
   if (!supabase) return authReply(form, false, "unavailable");
-  const { error } = await supabase.auth.resetPasswordForEmail(
-    parsed.data.email,
-    { redirectTo: callbackUrl(form, "/auth/reset-password") },
-  );
+  reportAuthDiagnostic(diagnostic, {
+    event: "auth.recovery.request.supabase_start",
+  });
+  const started = performance.now();
+  let result: Awaited<ReturnType<typeof supabase.auth.resetPasswordForEmail>>;
+  try {
+    result = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
+      redirectTo: callbackUrl(form, "/auth/reset-password"),
+    });
+  } catch (error) {
+    reportAuthDiagnostic(diagnostic, {
+      event: "auth.recovery.request.supabase_result",
+      success: false,
+      category: "unexpected_failure",
+      elapsedMs: Math.round(performance.now() - started),
+    });
+    throw error;
+  }
+  const { error } = result;
+  reportAuthDiagnostic(diagnostic, {
+    event: "auth.recovery.request.supabase_result",
+    success: !error,
+    category: !error
+      ? "none"
+      : error.code === "over_email_send_rate_limit" ||
+          error.code === "over_request_rate_limit"
+        ? "rate_limited"
+        : "provider_rejected",
+    elapsedMs: Math.round(performance.now() - started),
+  });
   if (error && error.code !== "user_not_found")
     return authReply(form, false, "unavailable");
   return authReply(form, true, "checkEmail");

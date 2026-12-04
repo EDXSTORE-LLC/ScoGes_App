@@ -21,7 +21,10 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/config", () => ({
   getAppUrl: () => "https://app.example",
 }));
-vi.mock("next/headers", () => ({ cookies: vi.fn(async () => cookieStore) }));
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => cookieStore),
+  headers: vi.fn(async () => new Headers()),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -42,7 +45,35 @@ const form = (input: Record<string, string>) => {
 describe("authentication actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(console, "info").mockImplementation(() => {});
     cookieStore.has.mockReturnValue(false);
+  });
+  it("correlates one recovery invocation with exactly one provider call without secrets", async () => {
+    auth.resetPasswordForEmail.mockResolvedValue({
+      error: {
+        code: "private-provider-code",
+        message: "private-provider-message",
+      },
+    });
+    await requestPasswordResetAction(
+      { ok: false },
+      form({ email: "private-email@example.invalid", locale: "en" }),
+    );
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    const events = vi
+      .mocked(console.info)
+      .mock.calls.map(([line]) => JSON.parse(line as string));
+    expect(events.map((e) => e.event)).toEqual([
+      "auth.recovery.request.entered",
+      "auth.recovery.request.supabase_start",
+      "auth.recovery.request.supabase_result",
+    ]);
+    expect(new Set(events.map((e) => e.diagnosticId)).size).toBe(1);
+    expect(events[2]).toMatchObject({
+      success: false,
+      category: "provider_rejected",
+    });
+    expect(JSON.stringify(events)).not.toContain("private-");
   });
   it.each(["limited", "unavailable"] as const)(
     "blocks protected side effects when limiter is %s",
