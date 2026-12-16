@@ -179,7 +179,20 @@ describe("authentication actions", () => {
         next: "https://evil.example",
       }),
     );
-    expect(result).toEqual({ ok: true, message: authText("en", "checkEmail") });
+    expect(result).toEqual({
+      ok: true,
+      message: authText("en", "checkEmail"),
+      recoveryDiagnosticId: expect.any(String),
+    });
+    const completion = vi
+      .mocked(console.info)
+      .mock.calls.map(([line]) => JSON.parse(line as string))
+      .find((event) => event.event === "auth.recovery.cookie_completion");
+    expect(completion.diagnosticId).toBe(result.recoveryDiagnosticId);
+    expect(completion.observation).toMatchObject({
+      setAllInvoked: false,
+      verifierWriteSucceeded: false,
+    });
     expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("a@example.com", {
       redirectTo:
         "https://app.example/auth/callback?next=%2Fauth%2Freset-password&locale=en",

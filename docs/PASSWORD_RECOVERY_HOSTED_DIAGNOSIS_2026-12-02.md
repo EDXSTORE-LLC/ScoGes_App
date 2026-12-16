@@ -2,6 +2,74 @@
 
 Status: **BLOCKED — diagnostic instrumentation only; no recovery fix claimed.**
 
+## Cookie delivery instrumentation — 2026-12-16
+
+Owner-authorized instrumentation observes adapter writes, recovery completion,
+browser name presence and proxy mutations. It is not a recovery fix and does not
+authorize a recovery email, merge, Production deployment or Sprint 1 closure.
+
+- `auth.cookies.set_all`: requested count, fixed name classifications, verifier
+  inclusion and presence-only flags for the headers argument and Cache-Control,
+  Expires and Pragma. Raw names/header values are never logged.
+- `auth.cookies.write`: `cookie_write_success` or `cookie_write_failed`, fixed
+  classification and safe option classes (root/other/unspecified Path,
+  SameSite, Secure/HttpOnly booleans, Domain presence, Max-Age presence and
+  delete/persistent/unspecified class). Exceptions never enter logs. Existing
+  catch-and-stop behavior is retained; later cookies are not retried.
+- `auth.recovery.cookie_completion`: shares the existing recovery UUID; records
+  setAll invocation, verifier attempt, requested/successful verifier write counts
+  and whether all requested verifier writes succeeded (false for zero requests).
+  Counts describe operations, including requested deletions, not unique stored
+  cookies. A successful `cookies().set` does not prove HTTP delivery.
+- `auth.recovery.browser_cookie_observation`: once per successful action UUID,
+  browser console only, using the existing JSON diagnostic channel; name-presence
+  booleans and a verifier-cookie/chunk count. Index/session/unrelated cookies are
+  excluded. No endpoint, beacon, analytics provider or additional action is used.
+  Cookie-access denial produces no observation, never a fabricated absence.
+- `auth.proxy.verifier_before` / `auth.proxy.verifier_after`: share a separate
+  proxy UUID. Before observes incoming names. After observes effective names
+  following session processing, excluding explicit expiry/deletion mutations:
+  NextRequest retains empty cookie-name placeholders when the existing proxy
+  writes a deletion. No actual request/response behavior is changed.
+- `auth.proxy.cookie_mutation`: fixed classification, set/delete operation and
+  verifier-related flag. These indicate requested proxy mutations; they do not
+  prove the browser applied a response. Hosting request grouping/timestamps link
+  proxy and callback events; their UUIDs are not cross-request identities.
+
+The recovery action returns its non-secret UUID solely for browser correlation.
+No flow ID, cookie, callback parameter, retry, attribute or destination is added.
+PKCE verifier selection, callback handling and FR/EN messages remain unchanged.
+Adapter diagnostics apply to existing server clients; proxy observations apply
+only where existing session processing already runs. No credentials or values,
+hashes, codes, tokens, URLs or provider-private messages are logged.
+
+Potential cache-header issue, deliberately unchanged: the server adapter ignores
+the SDK's second headers argument, as the documented Server Component adapter
+does. The proxy already forwards those headers and enforces private/no-store.
+New presence flags expose SDK requests; this mission does not change response
+semantics or claim headers were delivered.
+
+Next controlled retest still requires owner authorization. Capture browser console
+observations promptly; absence of a console event does not prove absent storage.
+Outgoing HTTP Set-Cookie delivery remains unproven without a sanitized response
+capture; adapter success plus browser presence can narrow the boundary but must
+not be represented as a raw response-header observation.
+
+Local validation checkpoint: frozen install, changed-file formatting, isolated
+checkout lint/type generation/typecheck/build, 284 unit/contract tests, 14 CI
+guards and redacted Gitleaks history/source scans passed. The production browser
+subset passed 10 cases; two login cases could not pass without configured Auth
+services. An earlier development-mode invocation failed a production nonce check
+and skipped 11 service-dependent cases; it is not clean E2E evidence. Docker is
+unavailable locally; isolated integration, migration/replay, tenant isolation,
+authorization, Redis, SMTP and all 40 browser cases require current-head CI.
+
+Deployment gate remains blocked: refreshed dependency audit reports 1 low
+(`minimatch` 11.0.8) and 2 moderate (`semver` 7.8.5 and 6.3.1) findings, with
+0 high/critical. Package/lock files are unchanged. Zero findings is explicitly
+required by the owner; the normal CI high-severity threshold cannot waive that
+requirement. Dependency remediation is outside this instrumentation change.
+
 ## Bounded correlation instrumentation — 2026-12-04
 
 Owner-authorized diagnostic update retains recovery semantics. Each recovery

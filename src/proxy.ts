@@ -4,6 +4,11 @@ import { getSupabaseBrowserConfig } from "@/lib/supabase/config";
 import { getLocale } from "@/i18n/messages";
 import { localeHeader } from "@/i18n/navigation";
 import { createContentPolicy } from "@/lib/security/content-policy";
+import {
+  cookieClassification,
+  cookiePresence,
+  reportCookieDiagnostic,
+} from "@/lib/supabase/cookie-diagnostics";
 
 export async function proxy(request: NextRequest) {
   const { nonce, policy } = createContentPolicy({
@@ -36,10 +41,38 @@ export async function proxy(request: NextRequest) {
   if (!needsSession) return finish();
   const config = getSupabaseBrowserConfig();
   if (!config) return finish();
+  const diagnostic = crypto.randomUUID();
+  // NextRequest.cookies.set(name, "") retains the name. Track response
+  // deletions separately to describe the effective post-proxy state accurately.
+  const removedCookieNames = new Set<string>();
+  reportCookieDiagnostic(diagnostic, {
+    event: "auth.proxy.verifier_before",
+    observation: cookiePresence(
+      request.cookies.getAll().map(({ name }) => name),
+      config.url,
+    ),
+  });
   const supabase = createServerClient(config.url, config.key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(cookies, headers) {
+        cookies.forEach(({ name, options }) => {
+          const classification = cookieClassification(name, config.url);
+          const removing =
+            (options.maxAge !== undefined && options.maxAge <= 0) ||
+            (options.expires !== undefined &&
+              new Date(options.expires).getTime() <= Date.now());
+          if (removing) removedCookieNames.add(name);
+          else removedCookieNames.delete(name);
+          reportCookieDiagnostic(diagnostic, {
+            event: "auth.proxy.cookie_mutation",
+            classification,
+            operation: removing ? "delete" : "set",
+            verifierRelated:
+              classification === "legacy_verifier" ||
+              classification === "flow_verifier",
+          });
+        });
         cookies.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request: { headers: request.headers } });
         cookies.forEach(({ name, value, options }) =>
@@ -52,7 +85,20 @@ export async function proxy(request: NextRequest) {
     },
   });
   // Refresh cookies here; server pages/actions still verify identity with getUser.
-  await supabase.auth.getUser();
+  try {
+    await supabase.auth.getUser();
+  } finally {
+    reportCookieDiagnostic(diagnostic, {
+      event: "auth.proxy.verifier_after",
+      observation: cookiePresence(
+        request.cookies
+          .getAll()
+          .map(({ name }) => name)
+          .filter((name) => !removedCookieNames.has(name)),
+        config.url,
+      ),
+    });
+  }
   return finish();
 }
 

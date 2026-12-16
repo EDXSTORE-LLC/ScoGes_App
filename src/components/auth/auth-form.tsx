@@ -1,5 +1,16 @@
 "use client";
-import { useActionState, useId, useState, useSyncExternalStore } from "react";
+import {
+  useActionState,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  cookiePresence,
+  reportCookieDiagnostic,
+} from "@/lib/supabase/cookie-diagnostics";
 import type { Route } from "next";
 import {
   signInAction,
@@ -47,6 +58,32 @@ export function AuthForm({
   next?: string;
 }) {
   const [state, action, pending] = useActionState(actions[mode], { ok: false });
+  const observedRecovery = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = state.recoveryDiagnosticId;
+    if (
+      mode !== "recovery" ||
+      !state.ok ||
+      !id ||
+      observedRecovery.current === id
+    )
+      return;
+    observedRecovery.current = id;
+    try {
+      const names = document.cookie
+        .split(";")
+        .map((part) => part.trim().split("=", 1)[0]);
+      reportCookieDiagnostic(id, {
+        event: "auth.recovery.browser_cookie_observation",
+        observation: cookiePresence(
+          names,
+          process.env.NEXT_PUBLIC_SUPABASE_URL,
+        ),
+      });
+    } catch {
+      // Cookie access can be denied by the browser; do not invent absence or retry.
+    }
+  }, [mode, state.ok, state.recoveryDiagnosticId]);
   const [email, setEmail] = useState("");
   const passwordHintId = useId();
   const choosingPassword = mode === "signup" || mode === "reset";

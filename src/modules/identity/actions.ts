@@ -12,6 +12,10 @@ import { redirect } from "next/navigation";
 import { getAppUrl } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  cookieWriteDiagnostics,
+  reportCookieDiagnostic,
+} from "@/lib/supabase/cookie-diagnostics";
+import {
   emailSchema,
   passwordSchema,
   signInSchema,
@@ -147,7 +151,11 @@ export async function requestPasswordResetAction(
       false,
       limit === "limited" ? "rateLimited" : "unavailable",
     );
-  const supabase = await createSupabaseServerClient();
+  const cookieDiagnostic = cookieWriteDiagnostics(
+    diagnostic,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+  const supabase = await createSupabaseServerClient(cookieDiagnostic);
   if (!supabase) return authReply(form, false, "unavailable");
   reportAuthDiagnostic(diagnostic, {
     event: "auth.recovery.request.supabase_start",
@@ -168,6 +176,11 @@ export async function requestPasswordResetAction(
     throw error;
   }
   const { error } = result;
+  if (!error)
+    reportCookieDiagnostic(diagnostic, {
+      event: "auth.recovery.cookie_completion",
+      observation: cookieDiagnostic.snapshot(),
+    });
   reportAuthDiagnostic(diagnostic, {
     event: "auth.recovery.request.supabase_result",
     success: !error,
@@ -181,7 +194,10 @@ export async function requestPasswordResetAction(
   });
   if (error && error.code !== "user_not_found")
     return authReply(form, false, "unavailable");
-  return authReply(form, true, "checkEmail");
+  return {
+    ...authReply(form, true, "checkEmail"),
+    ...(!error ? { recoveryDiagnosticId: diagnostic } : {}),
+  };
 }
 
 export async function updatePasswordAction(

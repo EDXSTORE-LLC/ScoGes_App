@@ -125,7 +125,26 @@ if (process.env.CI_ENFORCE_INTEGRATION === "1") {
       mail,
     }) => {
       const user = await mail.account();
+      const browserObservation = page.waitForEvent("console", {
+        predicate: (message) =>
+          message
+            .text()
+            .includes('"event":"auth.recovery.browser_cookie_observation"'),
+      });
       await recovery(page, user.email, locale);
+      const observed = JSON.parse((await browserObservation).text());
+      expect(observed.observation).toEqual({
+        verifierPresent: true,
+        legacyVerifierPresent: true,
+        flowVerifierPresent: true,
+        verifierCookieCount: 2,
+      });
+      expect(Object.keys(observed).sort()).toEqual([
+        "diagnosticId",
+        "event",
+        "observation",
+        "timestamp",
+      ]);
       const link = await mail.received(user.email, "recovery");
       await openEmailLink(page, link);
       await at(page, "/auth/reset-password");
