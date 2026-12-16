@@ -8,9 +8,13 @@ confirmModulesPurge: false
 
 # Minimum security patches; remove each override when parent ranges resolve safely.
 overrides:
-  # Targeted Dec 2026 security floor; normal targeted refresh retained 11.0.5.
-  # Remove when parent ranges resolve >=11.0.8 without this floor; leave v3 alone.
-  "minimatch@>=11.0.0 <11.0.8": 11.0.8
+  # Dec 16 security floor; existing pin/targeted refresh retained 11.0.8.
+  # Remove when parent ranges resolve >=11.0.10 without this floor; leave v3 alone.
+  "minimatch@>=11.0.0 <11.0.10": 11.0.10
+  # Targeted refresh left old Babel/TypeScript-ESLint peer-subtree resolutions.
+  # Same-major security patches only; remove once normal resolution meets these floors.
+  "semver@>=6.0.0 <6.3.2": 6.3.2
+  "semver@>=7.0.0 <7.8.6": 7.8.6
   "vite@>=8.3.0 <8.3.3": 8.3.3
   "undici@>=8.0.0 <8.12.2": 8.12.2
   "source-map-js@>=1.0.0 <1.2.2": 1.2.2
