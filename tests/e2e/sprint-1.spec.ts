@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { parseEnv } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import { schoolText } from "@/modules/school/messages";
+import { foundationText } from "@/i18n/foundation-messages";
 const env = {
   ...(existsSync(".env.local")
     ? parseEnv(readFileSync(".env.local", "utf8"))
@@ -599,7 +600,10 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
             ).toHaveCount(0);
             await page.goto(`${school}&id=${foreignStudent.data!.id}`);
             await expect(
-              page.getByRole("heading", { name: "404", exact: true }),
+              page.getByRole("heading", {
+                name: foundationText(locale, "notFound"),
+                exact: true,
+              }),
             ).toBeVisible();
             await expect(
               page.getByLabel(label.first, { exact: true }),
@@ -654,9 +658,9 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
             expect(unchanged.error).toBeNull();
             expect(unchanged.data?.first_name).toBe("Alex Updated");
             await page.goto(`${school}&q=s001`);
-            await expect(page.getByRole("alert")).toContainText(
-              schoolText(locale, "denied"),
-            );
+            await expect(
+              page.getByText(schoolText(locale, "denied"), { exact: true }),
+            ).toBeVisible();
             await expect(
               page.getByLabel(label.first, { exact: true }),
             ).toHaveCount(0);
