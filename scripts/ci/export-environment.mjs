@@ -12,6 +12,8 @@ const env = {
   UPSTASH_REDIS_REST_TOKEN: randomBytes(24).toString("hex"),
   SMTP_PASSWORD: randomBytes(24).toString("hex"),
   IMPORT_PREVIEW_SECRET: randomBytes(32).toString("hex"),
+  // Keep the elapsed-time browser assertion practical on the disposable server.
+  IMPORT_PREVIEW_SECONDS: "30",
   CI_TEST_PASSWORD: randomBytes(24).toString("hex") + "Aa1!",
   CI_TEST_UPDATED_PASSWORD: randomBytes(24).toString("hex") + "Bb2!",
 };

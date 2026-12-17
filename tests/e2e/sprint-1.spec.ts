@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { parseEnv } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
+import { schoolText } from "@/modules/school/messages";
 const env = {
   ...(existsSync(".env.local")
     ? parseEnv(readFileSync(".env.local", "utf8"))
@@ -28,7 +29,7 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
       page,
     }) => {
       // A full new vertical slice includes nine forms, import preview and commit.
-      test.setTimeout(90000);
+      test.setTimeout(150000);
       const admin = createClient(
         env.NEXT_PUBLIC_SUPABASE_URL!,
         env.SUPABASE_SECRET_KEY!,
@@ -50,6 +51,7 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
         { auth: { persistSession: false, autoRefreshToken: false } },
       );
       let tenantId: string | undefined;
+      let foreignTenantId: string | undefined;
       try {
         expect(
           (await client.auth.signInWithPassword({ email, password })).error,
@@ -169,6 +171,16 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
         await page.getByLabel(label.end, { exact: true }).fill("2026-12-31");
         await submit();
         const year = await record("academic_years", "year26");
+        await page.goto(`/dashboard/school/years?locale=${locale}&id=${year}`);
+        await page.getByLabel(label.name, { exact: true }).fill("2026 Revised");
+        await submit();
+        const editedYear = await client
+          .from("academic_years")
+          .select("name")
+          .eq("id", year)
+          .single();
+        expect(editedYear.error).toBeNull();
+        expect(editedYear.data?.name).toBe("2026 Revised");
         await screen("terms");
         await page.getByLabel(label.code, { exact: true }).fill("term1");
         await page.getByLabel(label.name, { exact: true }).fill("Term 1");
@@ -213,25 +225,60 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
           .fill("guardian@example.invalid");
         await submit();
         const guardian = await record("guardians", "g001");
-        await screen("links");
+        await page.getByLabel(label.code, { exact: true }).fill("g002");
+        await page.getByLabel(label.first, { exact: true }).fill("Taylor");
+        await page.getByLabel(label.last, { exact: true }).fill("Example");
         await page
-          .getByLabel(label.student, { exact: true })
-          .selectOption(student);
-        await page
-          .getByLabel(label.guardian, { exact: true })
-          .selectOption(guardian);
-        await page
-          .getByLabel(
-            locale === "fr" ? "Type de relation" : "Relationship type",
-          )
-          .fill("guardian");
-        await page
-          .getByLabel(
-            locale === "fr" ? "Contact principal" : "Primary contact",
-            { exact: true },
-          )
-          .check();
+          .getByLabel(locale === "fr" ? "Adresse e-mail" : "Email address", {
+            exact: true,
+          })
+          .fill("second-guardian@example.invalid");
         await submit();
+        const secondGuardian = await record("guardians", "g002");
+        const expectedLinks = [
+          {
+            guardian_id: guardian,
+            relationship: "guardian",
+            primary_contact: true,
+          },
+          {
+            guardian_id: secondGuardian,
+            relationship: "relative",
+            primary_contact: false,
+          },
+        ];
+        for (const link of expectedLinks) {
+          await screen("links");
+          await page
+            .getByLabel(label.student, { exact: true })
+            .selectOption(student);
+          await page
+            .getByLabel(label.guardian, { exact: true })
+            .selectOption(link.guardian_id);
+          await page
+            .getByLabel(
+              locale === "fr" ? "Type de relation" : "Relationship type",
+            )
+            .fill(link.relationship);
+          await page
+            .getByLabel(
+              locale === "fr" ? "Contact principal" : "Primary contact",
+              { exact: true },
+            )
+            .setChecked(link.primary_contact);
+          await submit();
+        }
+        async function expectFamilyLinks() {
+          const links = await client
+            .from("student_guardians")
+            .select("guardian_id,relationship,primary_contact")
+            .eq("tenant_id", tenantId)
+            .eq("student_id", student)
+            .order("primary_contact", { ascending: false });
+          expect(links.error).toBeNull();
+          expect(links.data).toEqual(expectedLinks);
+        }
+        await expectFamilyLinks();
         await screen("enrollments");
         await page
           .getByLabel(label.student, { exact: true })
@@ -400,15 +447,7 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
               .eq("student_id", student)
           ).data,
         ).toHaveLength(1);
-        expect(
-          (
-            await client
-              .from("student_guardians")
-              .select("id")
-              .eq("tenant_id", tenantId)
-              .eq("student_id", student)
-          ).data,
-        ).toHaveLength(1);
+        await expectFamilyLinks();
         await page.goto(
           `/dashboard/school/guardians?locale=${locale}&id=${guardian}`,
         );
@@ -437,13 +476,213 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
           notify_email: true,
           code: "g001",
         });
+        await test.step("archive a guardian without changing family links or unrelated records", async () => {
+          const readUnaffected = async () => {
+            const other = await client
+              .from("guardians")
+              .select("status,revision")
+              .eq("id", secondGuardian)
+              .single();
+            const pupil = await client
+              .from("students")
+              .select("status,revision")
+              .eq("id", student)
+              .single();
+            expect(other.error).toBeNull();
+            expect(pupil.error).toBeNull();
+            return [other.data, pupil.data];
+          };
+          const before = await readUnaffected();
+          await page
+            .getByLabel(label.status, { exact: true })
+            .last()
+            .selectOption("archived");
+          await submit();
+          const archived = await client
+            .from("guardians")
+            .select("status,code")
+            .eq("id", guardian)
+            .single();
+          expect(archived.error).toBeNull();
+          expect(archived.data).toEqual({ status: "archived", code: "g001" });
+          await expectFamilyLinks();
+          expect(await readUnaffected()).toEqual(before);
+        });
+
+        if (locale === "en") {
+          await test.step("expired import preview is rejected without inserting the row", async () => {
+            const ttl = Number(env.IMPORT_PREVIEW_SECONDS);
+            expect(ttl).toBe(30);
+            const countImportCommits = async () => {
+              const result = await admin
+                .from("audit_events")
+                .select("id", { count: "exact", head: true })
+                .eq("tenant_id", tenantId)
+                .eq("action", "school.import.commit");
+              expect(result.error).toBeNull();
+              return result.count;
+            };
+            const commitsBefore = await countImportCommits();
+            await page.goto("/dashboard/imports?locale=en");
+            await page.getByLabel(file).setInputFiles({
+              name: "expired.csv",
+              mimeType: "text/csv",
+              buffer: Buffer.from(
+                "code,first_name,last_name\nexpired,Expired,Student",
+              ),
+            });
+            await page
+              .getByRole("button", { name: preview, exact: true })
+              .click();
+            await expect(
+              page.getByRole("cell", {
+                name: schoolText(locale, "ready"),
+                exact: true,
+              }),
+            ).toBeVisible();
+            // The server issued the preview before the ready row appeared.
+            const expiryBound = Date.now() + ttl * 1000;
+            await expect
+              .poll(() => Date.now(), {
+                timeout: (ttl + 5) * 1000,
+                intervals: [1000],
+              })
+              .toBeGreaterThanOrEqual(expiryBound);
+            await page
+              .getByRole("checkbox", { name: commit, exact: true })
+              .check();
+            await page
+              .getByRole("button", { name: commit, exact: true })
+              .click();
+            await expect(
+              page.getByText(schoolText(locale, "expired"), { exact: true }),
+            ).toBeVisible();
+            const row = await client
+              .from("students")
+              .select("id")
+              .eq("tenant_id", tenantId)
+              .eq("code", "expired")
+              .maybeSingle();
+            expect(row.error).toBeNull();
+            expect(row.data).toBeNull();
+            expect(await countImportCommits()).toBe(commitsBefore);
+          });
+
+          await test.step("deny foreign student access, revoked writes, and inactive membership", async () => {
+            const foreign = await admin
+              .from("tenants")
+              .insert({ name: "Foreign fixture", slug: `s1-${randomUUID()}` })
+              .select("id")
+              .single();
+            expect(foreign.error).toBeNull();
+            foreignTenantId = foreign.data!.id;
+            const canary = `foreign-${randomUUID().slice(0, 12)}`;
+            const foreignStudent = await admin
+              .from("students")
+              .insert({
+                tenant_id: foreignTenantId,
+                code: canary,
+                first_name: canary,
+                last_name: "Fixture",
+              })
+              .select("id")
+              .single();
+            expect(foreignStudent.error).toBeNull();
+
+            const school = "/dashboard/school/students?locale=en";
+            await page.goto(`${school}&q=${canary}`);
+            await expect(
+              page.getByText(schoolText(locale, "empty"), { exact: true }),
+            ).toBeVisible();
+            await expect(
+              page.getByRole("cell", { name: canary, exact: true }),
+            ).toHaveCount(0);
+            await page.goto(`${school}&id=${foreignStudent.data!.id}`);
+            await expect(
+              page.getByRole("heading", { name: "404", exact: true }),
+            ).toBeVisible();
+            await expect(
+              page.getByLabel(label.first, { exact: true }),
+            ).toHaveCount(0);
+            await expect(page.getByText(canary, { exact: true })).toHaveCount(
+              0,
+            );
+
+            await page.goto(`${school}&id=${student}`);
+            await page
+              .getByLabel(label.first, { exact: true })
+              .fill("Unauthorized edit");
+            const membership = await admin
+              .from("memberships")
+              .select("id")
+              .eq("tenant_id", tenantId)
+              .eq("user_id", userId)
+              .single();
+            expect(membership.error).toBeNull();
+            const membershipId = membership.data!.id;
+            const cashier = await admin
+              .from("roles")
+              .select("id")
+              .eq("key", "cashier")
+              .single();
+            expect(cashier.error).toBeNull();
+            expect(
+              (
+                await admin
+                  .from("membership_roles")
+                  .delete()
+                  .eq("membership_id", membershipId)
+              ).error,
+            ).toBeNull();
+            expect(
+              (
+                await admin.from("membership_roles").insert({
+                  membership_id: membershipId,
+                  role_id: cashier.data!.id,
+                })
+              ).error,
+            ).toBeNull();
+            await page.getByRole("button", { name: save, exact: true }).click();
+            await expect(
+              page.getByText(schoolText(locale, "denied"), { exact: true }),
+            ).toBeVisible();
+            const unchanged = await admin
+              .from("students")
+              .select("first_name")
+              .eq("id", student)
+              .single();
+            expect(unchanged.error).toBeNull();
+            expect(unchanged.data?.first_name).toBe("Alex Updated");
+            await page.goto(`${school}&q=s001`);
+            await expect(page.getByRole("alert")).toContainText(
+              schoolText(locale, "denied"),
+            );
+            await expect(
+              page.getByLabel(label.first, { exact: true }),
+            ).toHaveCount(0);
+            expect(
+              (
+                await admin
+                  .from("memberships")
+                  .update({ status: "inactive" })
+                  .eq("id", membershipId)
+              ).error,
+            ).toBeNull();
+            await page.goto(`${school}&id=${student}`);
+            await expect(page).toHaveURL(/\/onboarding\?locale=en$/);
+            await expect(
+              page.getByLabel(label.first, { exact: true }),
+            ).toHaveCount(0);
+          });
+        }
       } finally {
-        if (tenantId) {
+        for (const fixture of [tenantId, foreignTenantId]) {
+          if (!fixture) continue;
           const a = await admin
             .from("audit_events")
             .delete()
-            .eq("tenant_id", tenantId);
-          const t = await admin.from("tenants").delete().eq("id", tenantId);
+            .eq("tenant_id", fixture);
+          const t = await admin.from("tenants").delete().eq("id", fixture);
           if (a.error || t.error)
             throw Error("Sprint 1 fixture cleanup failed");
         }
