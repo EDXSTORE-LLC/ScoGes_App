@@ -8,9 +8,20 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub',current_setting('test.school_actor'),true);
 do $$
 declare t uuid:=current_setting('test.tenant_a')::uuid; foreign_t uuid:=current_setting('test.tenant_b')::uuid;
- y uuid; l uuid; c uuid; c2 uuid; s uuid; g uuid; n uuid; r uuid; caught boolean;
+ y uuid; past_year uuid; future_year uuid; l uuid; c uuid; c2 uuid; s uuid; g uuid; foreign_guardian uuid; n uuid; r uuid; caught boolean;
 begin
  y:=public.save_school_record(t,'years',null,null,'{"code":"y2026","name":"2026","starts_on":"2026-01-01","ends_on":"2026-12-31","status":"active"}');
+ past_year:=public.save_school_record(t,'years',null,null,'{"code":"past","name":"Past","starts_on":"2025-01-01","ends_on":"2025-12-31","status":"closed"}');
+ future_year:=public.save_school_record(t,'years',null,null,'{"code":"future","name":"Future","starts_on":"2026-09-01","ends_on":"2027-08-31","status":"planned"}');
+ perform public.save_school_record(t,'years',future_year,1,'{"name":"Future edited"}');
+ if (select count(*) from public.academic_years where tenant_id=t and
+   ((id=y and status='active') or (id=past_year and status='closed') or
+    (id=future_year and status='planned' and name='Future edited' and revision=2)))<>3
+ then raise exception 'test_year_coexistence_or_edit_failed'; end if;
+ begin
+  perform public.save_school_record(t,'years',past_year,1,'{"name":"Historical rewrite"}');
+  raise exception 'test_historical_year_edit_allowed';
+ exception when raise_exception then if sqlerrm<>'historical_year' then raise; end if; end;
  begin
   perform public.save_school_record(t,'years',null,null,'{"code":"y2027","name":"2027","starts_on":"2026-09-01","ends_on":"2027-08-31","status":"active"}');
   raise exception 'test_second_active_year_allowed';
@@ -19,7 +30,38 @@ begin
  c:=public.save_school_record(t,'classes',null,null,jsonb_build_object('code','group1','name','Group 1','year_id',y,'level_id',l));
  s:=public.save_school_record(t,'students',null,null,'{"code":"s001","first_name":"Test","last_name":"Student"}');
  g:=public.save_school_record(t,'guardians',null,null,'{"code":"g001","first_name":"Test","last_name":"Guardian","email":"guardian@example.invalid"}');
+ begin
+  perform public.save_school_record(t,'guardians',g,1,'{"code":"replacement"}');
+  raise exception 'test_guardian_code_mutable';
+ exception when raise_exception then if sqlerrm<>'immutable_code' then raise; end if; end;
+ begin
+  perform public.save_school_record(t,'guardians',null,null,'{"code":"g001","first_name":"Duplicate","last_name":"Guardian","phone":"123456"}');
+  raise exception 'test_duplicate_guardian_code_allowed';
+ exception when unique_violation then null; end;
+ perform set_config('request.jwt.claim.sub',current_setting('test.user_b'),true);
+ foreign_guardian:=public.save_school_record(foreign_t,'guardians',null,null,'{"code":"g001","first_name":"Foreign","last_name":"Guardian","phone":"123456"}');
+ begin
+  perform public.save_school_record(t,'guardians',g,1,'{"first_name":"Unauthorized"}');
+  raise exception 'test_foreign_guardian_update_allowed';
+ exception when insufficient_privilege then null; end;
+ begin
+  perform public.save_school_record(foreign_t,'guardians',g,1,'{"first_name":"Unauthorized"}');
+  raise exception 'test_foreign_guardian_id_resolved';
+ exception when raise_exception then if sqlerrm<>'not_found' then raise; end if; end;
+ if not exists(select 1 from public.guardians where id=foreign_guardian and tenant_id=foreign_t and code='g001')
+    or exists(select 1 from public.guardians where id=g)
+ then raise exception 'test_guardian_code_tenant_boundary_failed'; end if;
+ perform set_config('request.jwt.claim.sub',current_setting('test.school_actor'),true);
+ if not exists(select 1 from public.guardians where id=g and code='g001' and first_name='Test' and revision=1)
+    or exists(select 1 from public.guardians where id=foreign_guardian)
+ then raise exception 'test_guardian_code_or_tenant_mutated'; end if;
  r:=public.save_school_record(t,'links',null,null,jsonb_build_object('student_id',s,'guardian_id',g,'relationship','guardian','primary_contact',true));
+ begin
+  perform public.save_school_record(t,'links',null,null,jsonb_build_object('student_id',s,'guardian_id',g,'relationship','duplicate'));
+  raise exception 'test_duplicate_guardian_link_allowed';
+ exception when unique_violation then null; end;
+ if (select count(*) from public.student_guardians where tenant_id=t and student_id=s and guardian_id=g)<>1
+ then raise exception 'test_duplicate_guardian_link_persisted'; end if;
  n:=public.save_school_record(t,'enrollments',null,null,jsonb_build_object('student_id',s,'year_id',y,'level_id',l,'class_id',c,'status','draft'));
  perform public.save_school_record(t,'enrollments',n,1,'{"status":"active"}');
  c2:=public.save_school_record(t,'classes',null,null,jsonb_build_object('code','group2','name','Group 2','year_id',y,'level_id',l));
