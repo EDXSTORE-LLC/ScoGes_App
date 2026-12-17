@@ -2,7 +2,7 @@ import { requestLimit } from "@/lib/security/request-limit";
 vi.mock("@/lib/security/request-limit", () => ({
   requestLimit: vi.fn(async () => "allowed"),
 }));
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const { exchange } = vi.hoisted(() => ({ exchange: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -16,6 +16,33 @@ vi.mock("@/lib/supabase/config", () => ({
 import { GET } from "./route";
 describe("PKCE callback", () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.restoreAllMocks());
+  it.each([
+    ["fr", "flow_state_expired", "expired_flow"],
+    ["en", "pkce_code_verifier_not_found", "missing_verifier"],
+    ["en", "flow_state_not_found", "invalid_or_used_code"],
+    ["fr", "private-provider-code", "provider_rejected"],
+    ["en", "private-provider-code", "provider_rejected"],
+  ])(
+    "returns a safe %s redirect and warning for %s",
+    async (locale, code, category) => {
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      exchange.mockResolvedValue({
+        error: { code, message: "private-provider-message" },
+      });
+      const response = await GET(
+        new NextRequest(
+          `https://app.example/auth/callback?code=private-auth-code&next=%2Fauth%2Freset-password&locale=${locale}`,
+        ),
+      );
+      expect(response.headers.get("location")).toBe(
+        `https://app.example/login?notice=invalidLink&locale=${locale}`,
+      );
+      expect(warning.mock.calls).toEqual([
+        [JSON.stringify({ event: "auth.recovery.callback_failed", category })],
+      ]);
+    },
+  );
   it("rejects missing and expired codes with a safe notice", async () => {
     let response = await GET(
       new NextRequest("https://hostile.example/auth/callback"),
