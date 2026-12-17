@@ -149,6 +149,7 @@ describe("authentication actions", () => {
       }),
     );
     expect(result).toEqual({ ok: true, message: authText("en", "checkEmail") });
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledOnce();
     expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("a@example.com", {
       redirectTo:
         "https://app.example/auth/callback?next=%2Fauth%2Freset-password&locale=en",
