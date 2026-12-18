@@ -140,6 +140,11 @@ if (process.env.CI_ENFORCE_INTEGRATION === "1") {
         .getByRole("button", { name: authText(locale, "submit"), exact: true })
         .click();
       await at(page, "/login");
+      await expect(
+        page.getByRole("status").filter({
+          hasText: authText(locale, "passwordUpdated"),
+        }),
+      ).toBeVisible();
       const client = mail.client();
       expect(Boolean((await client.auth.signInWithPassword(user)).error)).toBe(
         true,

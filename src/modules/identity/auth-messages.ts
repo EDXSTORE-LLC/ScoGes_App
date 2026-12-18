@@ -60,6 +60,8 @@ const fr = {
   acceptanceFailed:
     "Impossible d’accepter cette invitation. Vérifiez l’adresse du compte et sa confirmation. Le lien peut être expiré, révoqué ou déjà utilisé.",
   verified: "Confirmez votre adresse e-mail avant de continuer.",
+  passwordUpdateUnconfirmed:
+    "La modification du mot de passe n’a pas pu être confirmée. Essayez de vous connecter avec votre nouveau mot de passe avant de recommencer.",
   passwordSignoutFailed:
     "Le mot de passe a été modifié, mais la fermeture des sessions a échoué. Déconnectez-vous et réessayez.",
 };
@@ -121,6 +123,8 @@ const en: Record<AuthMessageKey, string> = {
   acceptanceFailed:
     "Unable to accept this invitation. Check the account email and its confirmation. The link may be expired, revoked or already used.",
   verified: "Confirm your email address before continuing.",
+  passwordUpdateUnconfirmed:
+    "We couldn’t confirm the password update. Try signing in with your new password before attempting another reset.",
   passwordSignoutFailed:
     "The password was changed, but closing sessions failed. Sign out and retry.",
 };
