@@ -166,12 +166,20 @@ export async function updatePasswordAction(
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });
-  if (error)
+  if (error) {
+    // A lost or failed upstream response can follow a committed password write.
+    if (
+      error.name === "AuthRetryableFetchError" ||
+      (error.status ?? 0) >= 500
+    ) {
+      return authReply(form, false, "passwordUpdateUnconfirmed");
+    }
     return authReply(
       form,
       false,
       error.code === "weak_password" ? "passwordRejected" : "unavailable",
     );
+  }
   const { error: signOutError } = await supabase.auth.signOut({
     scope: "global",
   });

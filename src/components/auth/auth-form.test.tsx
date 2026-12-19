@@ -7,15 +7,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-const { signup, recovery } = vi.hoisted(() => ({
+const { signup, recovery, reset } = vi.hoisted(() => ({
   signup: vi.fn(),
   recovery: vi.fn(),
+  reset: vi.fn(),
 }));
 vi.mock("@/modules/identity/actions", () => ({
   signUpAction: signup,
   signInAction: vi.fn(),
   requestPasswordResetAction: recovery,
-  updatePasswordAction: vi.fn(),
+  updatePasswordAction: reset,
 }));
 vi.mock("@/modules/identity/invitation-actions", () => ({
   acceptInvitationAction: vi.fn(),
@@ -50,6 +51,38 @@ it("submits recovery once while pending and does not resend on rerender", async 
   );
   rerender(<AuthForm mode="recovery" locale="en" />);
   expect(recovery).toHaveBeenCalledOnce();
+});
+
+it("does not submit a second password update while pending or on rerender", async () => {
+  let finish!: (state: { ok: boolean; message: string }) => void;
+  reset.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { rerender } = render(<AuthForm mode="reset" locale="fr" />);
+  for (const label of ["password", "confirm"] as const) {
+    fireEvent.change(
+      screen.getByLabelText(authText("fr", label), { exact: true }),
+      {
+        target: { value: "Synthetic-PasswordAa1!" },
+      },
+    );
+  }
+  const submit = screen.getByRole("button", { name: authText("fr", "submit") });
+  fireEvent.click(submit);
+  await waitFor(() => expect(reset).toHaveBeenCalledOnce());
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  rerender(<AuthForm mode="reset" locale="fr" />);
+  finish({ ok: false, message: authText("fr", "passwordUpdateUnconfirmed") });
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(
+      authText("fr", "passwordUpdateUnconfirmed"),
+    ),
+  );
+  expect(reset).toHaveBeenCalledOnce();
 });
 
 for (const locale of ["fr", "en"] as const) {

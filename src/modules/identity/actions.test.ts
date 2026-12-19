@@ -308,28 +308,78 @@ describe("authentication actions", () => {
     expect(result.message).toBe(authText("fr", "invalidLink"));
     expect(auth.updateUser).not.toHaveBeenCalled();
   });
-  it("updates the password then revokes refresh sessions and asks for a new login", async () => {
-    auth.getUser.mockResolvedValue({
-      data: { user: { email_confirmed_at: "2026-01-01" } },
-      error: null,
-    });
-    auth.updateUser.mockResolvedValue({ error: null });
-    auth.signOut.mockResolvedValue({ error: null });
-    await expect(
-      updatePasswordAction(
-        { ok: false },
-        form({
-          password: "Valid-PasswordAa1!",
-          confirmPassword: "Valid-PasswordAa1!",
-          locale: "en",
-        }),
-      ),
-    ).rejects.toThrow("REDIRECT:/login?notice=passwordUpdated&locale=en");
-    expect(auth.updateUser).toHaveBeenCalledWith({
-      password: "Valid-PasswordAa1!",
-    });
-    expect(auth.signOut).toHaveBeenCalledWith({ scope: "global" });
-  });
+  it.each(["fr", "en"] as const)(
+    "updates the password then revokes refresh sessions and asks for a new login",
+    async (locale) => {
+      auth.getUser.mockResolvedValue({
+        data: { user: { email_confirmed_at: "2026-01-01" } },
+        error: null,
+      });
+      auth.updateUser.mockResolvedValue({ error: null });
+      auth.signOut.mockResolvedValue({ error: null });
+      await expect(
+        updatePasswordAction(
+          { ok: false },
+          form({
+            password: "Valid-PasswordAa1!",
+            confirmPassword: "Valid-PasswordAa1!",
+            locale,
+          }),
+        ),
+      ).rejects.toThrow(
+        `REDIRECT:/login?notice=passwordUpdated&locale=${locale}`,
+      );
+      expect(auth.updateUser).toHaveBeenCalledTimes(1);
+      expect(auth.updateUser).toHaveBeenCalledWith({
+        password: "Valid-PasswordAa1!",
+      });
+      expect(auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+    },
+  );
+  it.each([
+    ["fr", "AuthRetryableFetchError", 0, "passwordUpdateUnconfirmed"],
+    ["en", "AuthApiError", 500, "passwordUpdateUnconfirmed"],
+    ["fr", "AuthApiError", 400, "unavailable"],
+    ["en", "AuthApiError", 400, "unavailable"],
+  ] as const)(
+    "returns a safe %s password update outcome (%s %s)",
+    async (locale, name, status, message) => {
+      auth.getUser.mockResolvedValue({
+        data: {
+          user: { id: "verified-user", email_confirmed_at: "2026-01-01" },
+        },
+        error: null,
+      });
+      const password = "Valid-PasswordAa1!";
+      const warn = vi.spyOn(console, "warn");
+      const log = vi.spyOn(console, "log");
+      const logError = vi.spyOn(console, "error");
+      auth.updateUser.mockResolvedValue({
+        error: {
+          name,
+          status,
+          message: `private provider payload: ${password}`,
+        },
+      });
+      try {
+        expect(
+          await updatePasswordAction(
+            { ok: false },
+            form({ password, confirmPassword: password, locale }),
+          ),
+        ).toEqual({ ok: false, message: authText(locale, message) });
+        expect(auth.updateUser).toHaveBeenCalledTimes(1);
+        expect(auth.signOut).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+        expect(log).not.toHaveBeenCalled();
+        expect(logError).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+        log.mockRestore();
+        logError.mockRestore();
+      }
+    },
+  );
 });
 
 it.each(["limited", "unavailable"] as const)(
