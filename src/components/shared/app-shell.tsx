@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import {
   Building2,
+  ClipboardList,
   LayoutDashboard,
   Settings,
   TimerReset,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { signOutAction } from "@/modules/identity/actions";
 import { Button } from "@/components/ui/button";
+import { billingText } from "@/modules/billing/messages";
 import { schoolText } from "@/modules/school/messages";
 import { hasPermission } from "@/modules/identity/permissions";
 import type { TenantRole } from "@/types/foundation";
@@ -75,6 +77,15 @@ export function AppShell({
             >
               <Users aria-hidden size={18} />
               {schoolText(locale, "title")}
+            </Link>
+          )}
+          {hasPermission(roles, "fees.read") && (
+            <Link
+              className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              href={localizedPath("/dashboard/billing/fees", locale) as Route}
+            >
+              <ClipboardList aria-hidden size={18} />
+              {billingText(locale, "title")}
             </Link>
           )}
           {navItems.map((item) => {

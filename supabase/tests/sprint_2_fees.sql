@@ -1,0 +1,177 @@
+-- Executed only in the disposable enclosing rollback transaction.
+reset role;
+insert into public.membership_roles(membership_id, role_id)
+select current_setting('test.membership_a')::uuid, id from public.roles where key = 'tenant_admin';
+insert into public.academic_years (tenant_id, code, name, starts_on, ends_on)
+values (current_setting('test.tenant_a')::uuid, 'billing', 'Billing test',
+        current_date - 10, current_date + 100);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', current_setting('test.user_a'), true);
+
+do $$
+declare
+  tenant_a uuid := current_setting('test.tenant_a')::uuid;
+  tenant_b uuid := current_setting('test.tenant_b')::uuid;
+  year_id uuid;
+  fee uuid;
+  first_version uuid;
+  tomorrow date := current_date + 2;
+begin
+  select id into strict year_id from public.academic_years where tenant_id = tenant_a and code = 'billing';
+  insert into public.fee_definitions (tenant_id, code) values (tenant_a, 'tuition') returning id into fee;
+  perform set_config('test.fee_id', fee::text, true);
+  insert into public.fee_rule_versions
+    (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+    values (tenant_a, fee, year_id, tomorrow, tomorrow + 10, 'XOF', 5000, 'Scolarité', 'Tuition', true, 'once')
+    returning id into first_version;
+
+  begin
+    insert into public.fee_rule_versions
+      (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+      values (tenant_a, fee, year_id, tomorrow + 10, tomorrow + 12, 'USD', 5000, 'Collision', 'Collision', false, 'term');
+    raise exception 'fee_test_overlap_accepted';
+  exception when exclusion_violation then null;
+  end;
+
+  begin
+    insert into public.fee_rule_versions
+      (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+      values (tenant_a, fee, year_id, current_date - 5, current_date - 1, 'XOF', 5000, 'Passé', 'Past', true, 'once');
+    raise exception 'fee_test_backdate_accepted';
+  exception when check_violation then null;
+  end;
+
+  update public.fee_rule_versions set ends_on = tomorrow + 5, revision = 2 where id = first_version;
+  begin
+    update public.fee_rule_versions set ends_on = tomorrow + 4, revision = 2 where id = first_version;
+    raise exception 'fee_test_stale_write_accepted';
+  exception when serialization_failure then null;
+  end;
+
+  insert into public.fee_rule_versions
+    (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+    values (tenant_a, fee, year_id, tomorrow + 6, tomorrow + 12, 'XOF', 5500, 'Nouvelle scolarité', 'New tuition', false, 'term');
+  if not exists (select 1 from public.fee_rule_versions
+                 where id = first_version and amount_minor = 5000 and label_en = 'Tuition'
+                   and cadence = 'once' and mandatory and revision = 2) then
+    raise exception 'fee_test_history_changed';
+  end if;
+
+  begin
+    update public.fee_rule_versions set amount_minor = 1 where id = first_version;
+    raise exception 'fee_test_price_changed_in_place';
+  exception when insufficient_privilege then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', current_setting('test.user_b'), true);
+  if exists (select 1 from public.fee_definitions where id = fee) then
+    raise exception 'fee_test_cross_tenant_read';
+  end if;
+  if exists (select 1 from public.fee_rule_versions where id = first_version) then
+    raise exception 'fee_test_cross_tenant_rule_read';
+  end if;
+  begin
+    insert into public.fee_definitions (tenant_id, code) values (tenant_a, 'foreign');
+    raise exception 'fee_test_cross_tenant_insert';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.fee_rule_versions
+      (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+      values (tenant_b, fee, year_id, tomorrow, tomorrow + 10, 'XOF', 1, 'Autre', 'Other', true, 'once');
+    raise exception 'fee_test_cross_tenant_reference';
+  exception when check_violation or foreign_key_violation then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', current_setting('test.school_actor'), true);
+  begin
+    insert into public.fee_definitions (tenant_id, code) values (tenant_a, 'registrar');
+    raise exception 'fee_test_registrar_write';
+  exception when insufficient_privilege then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', current_setting('test.user_a'), true);
+  update public.fee_definitions set archived_at = clock_timestamp(), revision = 2 where id = fee;
+  begin
+    insert into public.fee_rule_versions
+      (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+      values (tenant_a, fee, year_id, tomorrow + 13, tomorrow + 14, 'XOF', 1, 'Nouveau', 'New', true, 'once');
+    raise exception 'fee_test_archived_rule_created';
+  exception when check_violation then null;
+  end;
+  if (select count(*) from public.audit_events where tenant_id = tenant_a and actor_user_id = auth.uid() and action like 'fee.%') <> 5 then
+    raise exception 'fee_test_audit_count';
+  end if;
+end;
+$$;
+
+do $$
+declare
+  t uuid := current_setting('test.tenant_a')::uuid;
+  enrollment uuid;
+  category uuid;
+begin
+  select id into strict enrollment from public.enrollments where tenant_id = t limit 1;
+  insert into public.billing_categories (tenant_id, code, label_fr, label_en)
+    values (t, 'standard', 'Standard', 'Standard') returning id into category;
+  insert into public.enrollment_billing_categories (tenant_id, enrollment_id, category_id)
+    values (t, enrollment, category);
+  begin
+    insert into public.enrollment_billing_categories (tenant_id, enrollment_id, category_id)
+      values (t, enrollment, category);
+    raise exception 'fee_test_duplicate_primary_category';
+  exception when unique_violation then null;
+  end;
+end $$;
+
+reset role;
+create function pg_temp.fail_fee_audit() returns trigger language plpgsql as $$
+begin
+  if new.action = 'fee.created' then raise exception 'fee_audit_fixture_failure'; end if;
+  return new;
+end $$;
+create trigger fail_fee_audit before insert on public.audit_events
+for each row execute function pg_temp.fail_fee_audit();
+set local role authenticated;
+do $$ begin
+  begin
+    insert into public.fee_definitions (tenant_id, code)
+      values (current_setting('test.tenant_a')::uuid, 'audit-rollback');
+    raise exception 'fee_test_audit_failure_not_atomic';
+  exception when raise_exception then
+    if sqlerrm <> 'fee_audit_fixture_failure' then raise; end if;
+  end;
+  if exists(select 1 from public.fee_definitions where code = 'audit-rollback')
+    then raise exception 'fee_test_audit_failure_retained_row'; end if;
+end $$;
+
+reset role;
+drop trigger fail_fee_audit on public.audit_events;
+delete from public.membership_roles where membership_id = current_setting('test.membership_a')::uuid
+and role_id = (select id from public.roles where key = 'tenant_admin');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', current_setting('test.user_a'), true);
+do $$ begin
+  if exists (select 1 from public.fee_definitions where id = current_setting('test.fee_id')::uuid) then
+    raise exception 'fee_test_revoked_read';
+  end if;
+  begin
+    insert into public.fee_definitions (tenant_id, code)
+    values (current_setting('test.tenant_a')::uuid, 'revoked');
+    raise exception 'fee_test_revoked_write';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+reset role;
+set local role anon;
+do $$ begin
+  begin
+    perform 1 from public.fee_definitions;
+    raise exception 'fee_test_anonymous_read';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;

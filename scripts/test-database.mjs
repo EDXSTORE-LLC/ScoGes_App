@@ -119,6 +119,12 @@ try {
     console.log(
       "Sprint 1 tenant isolation, permissions, references, identity, revisions and history: passed",
     );
+    await client.query(
+      readFileSync("supabase/tests/sprint_2_fees.sql", "utf8"),
+    );
+    console.log(
+      "Fee configuration isolation, revisions, history and audit: passed",
+    );
   }
 } catch (error) {
   // Assertion messages contain only fixed test labels, never database values.

@@ -141,6 +141,145 @@ test.describe("live authentication lifecycle", () => {
     });
   }
 
+  if (env.CI_ENFORCE_INTEGRATION === "1") {
+    test("fee configuration is bilingual at phone width and rejects concurrent overlapping rules", async ({
+      page,
+    }) => {
+      expect(env.DATABASE_TEST_LOCAL).toBe("1");
+      const owner = await account();
+      const tenantId = await tenant(owner, "Synthetic fee institution");
+      const tomorrow = new Date(Date.now() + 2 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const lastDay = new Date(Date.now() + 30 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const academicYear = await owner.client.rpc("save_school_record", {
+        target_tenant_id: tenantId,
+        record_kind: "years",
+        record_id: null,
+        expected_revision: null,
+        record_data: {
+          code: "fee-year",
+          name: "Fee year",
+          starts_on: tomorrow,
+          ends_on: lastDay,
+          status: "planned",
+        },
+      });
+      expect(academicYear.error).toBeNull();
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto("/login?locale=fr");
+        await page.getByLabel("Adresse e-mail").fill(owner.email);
+        await page
+          .getByLabel("Mot de passe", { exact: true })
+          .fill(owner.password);
+        await page
+          .getByRole("button", { name: "Se connecter", exact: true })
+          .click();
+        await page
+          .getByRole("link", { name: "Configuration des frais" })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Configuration des frais" }),
+        ).toBeVisible();
+        await page.getByText("Créer un frais", { exact: true }).click();
+        await page.getByLabel("Code interne").fill("tuition");
+        await page
+          .getByRole("button", { name: "Enregistrer", exact: true })
+          .click();
+        await expect(
+          page.getByText("Configuration enregistrée."),
+        ).toBeVisible();
+        await page.getByRole("link", { name: "tuition", exact: true }).click();
+        await page.getByText("Ajouter une version", { exact: true }).click();
+        await page.getByLabel("Libellé français").fill("Scolarité");
+        await page.getByLabel("Libellé anglais").fill("Tuition");
+        await page
+          .getByLabel("Année scolaire")
+          .selectOption(String(academicYear.data));
+        await page.getByLabel("Début d’effet").fill(tomorrow);
+        await page.getByLabel("Fin d’effet (incluse)").fill(lastDay);
+        await page.getByLabel("Montant", { exact: true }).fill("10000,01");
+        await page.getByLabel("Devise").selectOption("XOF");
+        await page.getByLabel("Fréquence").selectOption("once");
+        await page.getByLabel("Type de frais").selectOption("true");
+        const save = page
+          .locator("form")
+          .filter({ has: page.getByLabel("Montant", { exact: true }) })
+          .getByRole("button", { name: "Enregistrer", exact: true });
+        await save.click();
+        await expect(
+          page.getByText("Vérifiez les champs, les dates et le montant."),
+        ).toBeVisible();
+        // React resets an uncontrolled form after a server action, so refill the exact inputs.
+        await page.getByLabel("Libellé français").fill("Scolarité");
+        await page.getByLabel("Libellé anglais").fill("Tuition");
+        await page
+          .getByLabel("Année scolaire")
+          .selectOption(String(academicYear.data));
+        await page.getByLabel("Début d’effet").fill(tomorrow);
+        await page.getByLabel("Fin d’effet (incluse)").fill(lastDay);
+        await page.getByLabel("Montant", { exact: true }).fill("10000");
+        await page.getByLabel("Devise").selectOption("XOF");
+        await page.getByLabel("Fréquence").selectOption("once");
+        await page.getByLabel("Type de frais").selectOption("true");
+        await save.click();
+        await expect(
+          page.getByText("10000 XOF", { exact: false }),
+        ).toBeVisible();
+        const fee = await owner.client
+          .from("fee_definitions")
+          .insert({ tenant_id: tenantId, code: "race-test" })
+          .select("id")
+          .single();
+        expect(fee.error).toBeNull();
+        const competing = {
+          tenant_id: tenantId,
+          fee_id: fee.data!.id,
+          year_id: academicYear.data,
+          starts_on: tomorrow,
+          ends_on: lastDay,
+          currency: "XOF",
+          amount_minor: 5,
+          label_fr: "Variante",
+          label_en: "Alternative",
+          mandatory: false,
+          cadence: "term",
+        };
+        const writes = await Promise.all([
+          owner.client.from("fee_rule_versions").insert(competing),
+          owner.client.from("fee_rule_versions").insert(competing),
+        ]);
+        expect(writes.filter(({ error }) => !error)).toHaveLength(1);
+        expect(writes.find(({ error }) => error)?.error?.code).toBe("23P01");
+        await page.getByRole("link", { name: "English", exact: true }).click();
+        await expect(
+          page.getByRole("heading", { name: "Fee configuration" }),
+        ).toBeVisible();
+        await expect(page.getByText("Tuition", { exact: true })).toBeVisible();
+        expect(
+          await page
+            .locator("html")
+            .evaluate((root) => root.scrollWidth <= root.clientWidth),
+        ).toBe(true);
+      } finally {
+        for (const table of [
+          "fee_rule_versions",
+          "fee_definitions",
+          "academic_years",
+        ]) {
+          const result = await admin()
+            .from(table)
+            .delete()
+            .eq("tenant_id", tenantId);
+          expect(result.error).toBeNull();
+        }
+      }
+    });
+  }
+
   test("sign in, protected dashboard, sign out and access denial", async ({
     page,
   }) => {
