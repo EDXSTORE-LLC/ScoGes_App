@@ -30,7 +30,7 @@ const mutation = z.discriminatedUnion("operation", [
   z.object({
     operation: z.literal("assign"),
     enrollment_id: id,
-    category_id: id,
+    category_id: z.union([id, z.literal("none")]),
     id: id.optional(),
     revision: revision.optional(),
   }),
@@ -92,14 +92,19 @@ export async function saveBillingAction(
         label_en: data.label_en,
       });
       break;
-    case "assign":
-      if (Boolean(data.id) !== Boolean(data.revision)) return fail("invalid");
+    case "assign": {
+      if (
+        Boolean(data.id) !== Boolean(data.revision) ||
+        (!data.id && data.category_id === "none")
+      )
+        return fail("invalid");
+      const categoryId = data.category_id === "none" ? null : data.category_id;
       result =
         data.id && data.revision
           ? await client
               .from("enrollment_billing_categories")
               .update({
-                category_id: data.category_id,
+                category_id: categoryId,
                 revision: data.revision + 1,
               })
               .eq("tenant_id", tenant_id)
@@ -110,10 +115,11 @@ export async function saveBillingAction(
           : await client.from("enrollment_billing_categories").insert({
               tenant_id,
               enrollment_id: data.enrollment_id,
-              category_id: data.category_id,
+              category_id: categoryId,
             });
       if (data.id && !result.error && !result.data) return fail("denied");
       break;
+    }
     case "archive":
       result = await client
         .from("fee_definitions")

@@ -38,7 +38,7 @@ create table public.enrollment_billing_categories (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null,
   enrollment_id uuid not null,
-  category_id uuid not null,
+  category_id uuid,
   revision bigint not null default 1 check (revision > 0),
   created_at timestamptz not null default clock_timestamp(),
   updated_at timestamptz not null default clock_timestamp(),
@@ -183,9 +183,9 @@ begin
     execute format('alter table public.%I enable row level security', relation);
     execute format('revoke all on public.%I from public, anon, authenticated', relation);
     execute format('grant select on public.%I to authenticated', relation);
-    execute format('create policy fee_read on public.%I for select to authenticated using (public.current_user_has_permission(tenant_id, ''fees.read''))', relation);
-    execute format('create policy fee_insert on public.%I for insert to authenticated with check (public.current_user_has_permission(tenant_id, ''fees.manage''))', relation);
-    execute format('create policy fee_update on public.%I for update to authenticated using (public.current_user_has_permission(tenant_id, ''fees.manage'')) with check (public.current_user_has_permission(tenant_id, ''fees.manage''))', relation);
+    execute format('create policy fee_read on public.%I for select to authenticated using (public.current_user_has_permission(tenant_id, ''fees.read'') and exists (select 1 from public.tenants t where t.id = tenant_id and t.status = ''active''))', relation);
+    execute format('create policy fee_insert on public.%I for insert to authenticated with check (public.current_user_has_permission(tenant_id, ''fees.manage'') and exists (select 1 from public.tenants t where t.id = tenant_id and t.status = ''active''))', relation);
+    execute format('create policy fee_update on public.%I for update to authenticated using (public.current_user_has_permission(tenant_id, ''fees.manage'') and exists (select 1 from public.tenants t where t.id = tenant_id and t.status = ''active'')) with check (public.current_user_has_permission(tenant_id, ''fees.manage'') and exists (select 1 from public.tenants t where t.id = tenant_id and t.status = ''active''))', relation);
     execute format('create trigger fee_audit after insert or update on public.%I for each row execute function app_private.audit_fee_write()', relation);
   end loop;
 end;

@@ -16,7 +16,7 @@ export type FeeReferences = Record<FeeScope, Option[]> & {
 export type Assignment = {
   id: string;
   enrollment_id: string;
-  category_id: string;
+  category_id: string | null;
   revision: number;
 };
 type FormContext = { locale: Locale; tenantId: string };
@@ -236,7 +236,14 @@ export function CategoryAssignmentForm({
         locale={locale}
         name="category_id"
         label={billingText(locale, "category")}
-        options={refs.category}
+        options={
+          assignment?.category_id
+            ? [
+                ...refs.category,
+                { id: "none", label: billingText(locale, "clearCategory") },
+              ]
+            : refs.category
+        }
       />
     </BillingForm>
   );

@@ -123,6 +123,12 @@ begin
     raise exception 'fee_test_duplicate_primary_category';
   exception when unique_violation then null;
   end;
+  update public.enrollment_billing_categories set category_id = null, revision = 2
+  where tenant_id = t and enrollment_id = enrollment;
+  if not exists (select 1 from public.enrollment_billing_categories
+      where tenant_id = t and enrollment_id = enrollment and category_id is null and revision = 2) then
+    raise exception 'fee_test_category_clear';
+  end if;
 end $$;
 
 reset role;
