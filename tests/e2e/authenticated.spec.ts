@@ -204,14 +204,20 @@ test.describe("live authentication lifecycle", () => {
           await ruleForm.getByLabel("Libellé français").fill("Scolarité");
           await ruleForm.getByLabel("Libellé anglais").fill("Tuition");
           await ruleForm
-            .getByLabel("Année scolaire")
+            .getByLabel("Année scolaire", { exact: true })
             .selectOption(String(academicYear.data));
           await ruleForm.getByLabel("Début d’effet").fill(tomorrow);
           await ruleForm.getByLabel("Fin d’effet (incluse)").fill(lastDay);
           await ruleForm.getByLabel("Montant", { exact: true }).fill(amount);
-          await ruleForm.getByLabel("Devise").selectOption("XOF");
-          await ruleForm.getByLabel("Fréquence").selectOption("once");
-          await ruleForm.getByLabel("Type de frais").selectOption("true");
+          await ruleForm
+            .getByLabel("Devise", { exact: true })
+            .selectOption("XOF");
+          await ruleForm
+            .getByLabel("Fréquence", { exact: true })
+            .selectOption("once");
+          await ruleForm
+            .getByLabel("Type de frais", { exact: true })
+            .selectOption("true");
           await ruleForm
             .getByRole("button", { name: "Enregistrer", exact: true })
             .click();

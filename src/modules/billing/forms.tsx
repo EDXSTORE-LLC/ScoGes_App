@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useId, useState, type ReactNode } from "react";
 import { ActionMessage } from "@/components/shared/action-message";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -69,10 +69,12 @@ function Select({
   value?: string;
   onChange?: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <label className="grid min-w-0 gap-2 text-sm font-medium">
-      {label}
+    <div className="grid min-w-0 gap-2 text-sm font-medium">
+      <label htmlFor={id}>{label}</label>
       <select
+        id={id}
         name={name}
         className={inputStyle}
         required
@@ -86,7 +88,7 @@ function Select({
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }
 

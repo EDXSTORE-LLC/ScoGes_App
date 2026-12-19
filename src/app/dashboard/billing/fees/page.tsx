@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { z } from "zod";
+import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { getRequestLocale } from "@/i18n/server";
 import { tenantPermissionContext } from "@/lib/auth/tenant-permission";
@@ -41,12 +42,18 @@ type Rule = {
 
 const pageSize = 25;
 const referencesLimit = 500;
+const enrollmentLimit = 100;
 const pageNumber = z.coerce.number().int().min(1).max(1000).catch(1);
 
 export default async function FeeConfigurationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ fee?: string; page?: string; versions?: string }>;
+  searchParams: Promise<{
+    fee?: string;
+    page?: string;
+    versions?: string;
+    studentCode?: string;
+  }>;
 }) {
   const locale = await getRequestLocale();
   const t = (key: Parameters<typeof billingText>[1]) =>
@@ -61,8 +68,14 @@ export default async function FeeConfigurationPage({
   const page = pageNumber.parse(query.page);
   const versions = pageNumber.parse(query.versions);
   const selectedId = z.uuid().safeParse(query.fee);
+  const code = z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+    .safeParse(query.studentCode);
+  const studentCode = code.success ? code.data : "";
   const url = (fee?: string, p = page, v = 1) =>
-    `/dashboard/billing/fees?locale=${locale}&page=${p}${fee ? `&fee=${fee}&versions=${v}` : ""}` as Route;
+    `/dashboard/billing/fees?locale=${locale}&page=${p}${fee ? `&fee=${fee}&versions=${v}` : ""}${studentCode ? `&studentCode=${studentCode}` : ""}` as Route;
   const list = await client
     .from("fee_definitions")
     .select("id,code,revision,archived_at")
@@ -121,19 +134,20 @@ export default async function FeeConfigurationPage({
       Object.entries(referenceTables).map(async ([key, table]) => {
         const kind = key as keyof FeeReferences;
         if (kind === "enrollment") {
-          const query = await client
+          const enrollmentQuery = client
             .from(table)
-            .select("id,students(code,name),academic_years(code)")
+            .select("id,students!inner(code,name),academic_years(code)")
             .eq("tenant_id", tenantId)
             .order("id")
-            .limit(referencesLimit)
-            .returns<
-              {
-                id: string;
-                students: { code: string; name: string };
-                academic_years: { code: string };
-              }[]
-            >();
+            .limit(enrollmentLimit);
+          if (studentCode) enrollmentQuery.eq("students.code", studentCode);
+          const query = await enrollmentQuery.returns<
+            {
+              id: string;
+              students: { code: string; name: string };
+              academic_years: { code: string };
+            }[]
+          >();
           return {
             kind,
             error: query.error,
@@ -144,14 +158,17 @@ export default async function FeeConfigurationPage({
           };
         }
         const labelColumn = kind === "category" ? `label_${locale}` : "name";
-        const query = await client
+        const referenceQuery = client
           .from(table)
           .select(`id,code,${labelColumn}`)
           .eq("tenant_id", tenantId)
           .order("code")
           .order("id")
-          .limit(referencesLimit)
-          .returns<Array<Record<string, string>>>();
+          .limit(referencesLimit);
+        if (kind === "student" && studentCode)
+          referenceQuery.eq("code", studentCode);
+        const query =
+          await referenceQuery.returns<Array<Record<string, string>>>();
         return {
           kind,
           error: query.error,
@@ -186,6 +203,21 @@ export default async function FeeConfigurationPage({
   return (
     <div className="grid gap-5">
       <h1 className="text-2xl font-bold">{t("title")}</h1>
+      {manage && (
+        <form method="get" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="locale" value={locale} />
+          {fee && <input type="hidden" name="fee" value={fee.id} />}
+          <FormField
+            label={t("studentCode")}
+            name="studentCode"
+            defaultValue={studentCode}
+            maxLength={40}
+          />
+          <Button type="submit" variant="secondary">
+            {t("findStudent")}
+          </Button>
+        </form>
+      )}
       <section className={section}>
         <h2 className="text-lg font-semibold">{t("definitions")}</h2>
         {list.data.length === 0 && <p>{t("empty")}</p>}
