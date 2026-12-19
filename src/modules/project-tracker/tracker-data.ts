@@ -35,7 +35,7 @@ export const sprintTrackers: SprintTracker[] = [
     status: "done",
     progress: 100,
     summary:
-      "Sprint 0 formellement clos pour le développement uniquement. Sécurité et qualité vérifiées ; risques résiduels acceptés avec leurs gates existants. Preview, pilote et production conservent leurs exigences propres. Sprint 1 autorisé séparément, en attente de revue propriétaire.",
+      "Sprint 0 formellement clos pour le développement uniquement. Sécurité et qualité vérifiées ; risques résiduels acceptés avec leurs gates existants. Preview, pilote et production conservent leurs exigences propres.",
     features: [
       {
         id: "workspace-quality",
@@ -97,10 +97,10 @@ export const sprintTrackers: SprintTracker[] = [
     id: "sprint-1",
     label: "Sprint 1",
     objective: "Academique, eleves, responsables et imports",
-    status: "in_progress",
+    status: "done",
     progress: 100,
     summary:
-      "Fonctionnalités livrées et vérifiées en français/anglais. Revue propriétaire et PR en attente ; sprint non formellement clos. Migration hébergée et déploiement non effectués.",
+      "Sprint 1 terminé pour le développement. Les contrôles CI et la validation hébergée en français et en anglais ont réussi. Le pilote et la production restent soumis à des validations distinctes.",
     features: [
       {
         id: "academic-references",

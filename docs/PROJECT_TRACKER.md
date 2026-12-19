@@ -1,20 +1,18 @@
 # Project tracker
 
-Sprint 1 review checkpoint — **2026-11-19**: owner-approved S1-D1–D6 are
-implemented on `feat/sprint-1-academics-students-enrollments`. Functional head
-`ddeb87763728e20120f21f36653202b120248e03` passed
-[all mandatory CI jobs](https://github.com/Edleben/ScoGes_App/actions/runs/44626834646):
-234 unit/contract tests, 14 guards, 3 Redis tests, 40 browser journeys with zero
-failures/skips/flakiness, fresh migrations/order/replay, concurrency, tenant isolation
-and authorization. [Review record](SPRINT_1_IMPLEMENTATION.md) defines the boundaries.
-Sprint 1 is **in_progress / 100% technical delivery, owner review pending**, not
-formally closed. No merge, hosted migration, public deployment or Sprint 2.
-Sprint 0 remains formally closed for development only on main PR #12; its residual
-risk dispositions and preview/pilot/production gates are preserved.
-The final documentation/tracker commit must also pass its own CI before review.
+Sprint 1 closure checkpoint — **2026-12-19**. Status: **done / 100%** for
+development. [Final Sprint 1 evidence](SPRINT_1_CLOSURE.md) records the delivery,
+disposable verification, protected Preview acceptance and residual risks.
+[PR #20](https://github.com/EDXSTORE-LLC/ScoGes_App/pull/20) is merged, and
+[post-merge CI #138](https://github.com/EDXSTORE-LLC/ScoGes_App/actions/runs/50420380702) passed on
+`9bbaccbd06b456fe69d70cbb68eae0b26e804fb4`.
 
-The dated entries below retain their historical context and are superseded by
-this checkpoint where they describe Sprint 1 as inactive or Sprint 0 as open.
+The dashboard also retains its Sprint 0 validation checkpoint from 2026-11-19
+([PR #11](https://github.com/Edleben/ScoGes_App/pull/11),
+[checkpoint CI](https://github.com/Edleben/ScoGes_App/actions/runs/44626834646)).
+
+The dated entries below are historical. Sprint 0 remains closed for development,
+Sprint 2 remains planned, and pilot and Production require separate approval.
 
 Owner acceptance — **2026-11-19**: the owner explicitly accepts Sprint 0 for
 **development-only closure**, including documented residual risks with their
@@ -44,14 +42,14 @@ This Markdown tracker and the UI consume the same milestone definitions in `src/
 
 ## Sprint status
 
-| ID       | Status      | Progress | Scope                                       |
-| -------- | ----------- | -------- | ------------------------------------------- |
-| sprint-0 | done        | 100%     | Fondations plateforme                       |
-| sprint-1 | in_progress | 100%     | Academique, eleves, responsables et imports |
-| sprint-2 | planned     | 0%       | Frais, facturation et echeanciers           |
-| sprint-3 | planned     | 0%       | Paiements, rapprochement et recus           |
-| sprint-4 | planned     | 0%       | Recouvrement et communications              |
-| sprint-5 | planned     | 0%       | Reporting et administration avancee         |
+| ID       | Status  | Progress | Scope                                       |
+| -------- | ------- | -------- | ------------------------------------------- |
+| sprint-0 | done    | 100%     | Fondations plateforme                       |
+| sprint-1 | done    | 100%     | Academique, eleves, responsables et imports |
+| sprint-2 | planned | 0%       | Frais, facturation et echeanciers           |
+| sprint-3 | planned | 0%       | Paiements, rapprochement et recus           |
+| sprint-4 | planned | 0%       | Recouvrement et communications              |
+| sprint-5 | planned | 0%       | Reporting et administration avancee         |
 
 ## Milestones
 
