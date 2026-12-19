@@ -185,47 +185,42 @@ test.describe("live authentication lifecycle", () => {
           page.getByRole("heading", { name: "Configuration des frais" }),
         ).toBeVisible();
         await page.getByText("Créer un frais", { exact: true }).click();
-        await page.getByLabel("Code interne").fill("tuition");
-        await page
+        const createForm = page.locator("form").filter({
+          has: page.locator('input[name="operation"][value="create"]'),
+        });
+        await createForm.getByLabel("Code interne").fill("tuition");
+        await createForm
           .getByRole("button", { name: "Enregistrer", exact: true })
           .click();
         await expect(
-          page.getByText("Configuration enregistrée."),
+          createForm.getByText("Configuration enregistrée."),
         ).toBeVisible();
         await page.getByRole("link", { name: "tuition", exact: true }).click();
         await page.getByText("Ajouter une version", { exact: true }).click();
-        await page.getByLabel("Libellé français").fill("Scolarité");
-        await page.getByLabel("Libellé anglais").fill("Tuition");
-        await page
-          .getByLabel("Année scolaire")
-          .selectOption(String(academicYear.data));
-        await page.getByLabel("Début d’effet").fill(tomorrow);
-        await page.getByLabel("Fin d’effet (incluse)").fill(lastDay);
-        await page.getByLabel("Montant", { exact: true }).fill("10000,01");
-        await page.getByLabel("Devise").selectOption("XOF");
-        await page.getByLabel("Fréquence").selectOption("once");
-        await page.getByLabel("Type de frais").selectOption("true");
-        const save = page
-          .locator("form")
-          .filter({ has: page.getByLabel("Montant", { exact: true }) })
-          .getByRole("button", { name: "Enregistrer", exact: true });
-        await save.click();
+        const ruleForm = page.locator("form").filter({
+          has: page.locator('input[name="operation"][value="rule"]'),
+        });
+        async function submitRule(amount: string) {
+          await ruleForm.getByLabel("Libellé français").fill("Scolarité");
+          await ruleForm.getByLabel("Libellé anglais").fill("Tuition");
+          await ruleForm
+            .getByLabel("Année scolaire")
+            .selectOption(String(academicYear.data));
+          await ruleForm.getByLabel("Début d’effet").fill(tomorrow);
+          await ruleForm.getByLabel("Fin d’effet (incluse)").fill(lastDay);
+          await ruleForm.getByLabel("Montant", { exact: true }).fill(amount);
+          await ruleForm.getByLabel("Devise").selectOption("XOF");
+          await ruleForm.getByLabel("Fréquence").selectOption("once");
+          await ruleForm.getByLabel("Type de frais").selectOption("true");
+          await ruleForm
+            .getByRole("button", { name: "Enregistrer", exact: true })
+            .click();
+        }
+        await submitRule("10000,01");
         await expect(
-          page.getByText("Vérifiez les champs, les dates et le montant."),
+          ruleForm.getByText("Vérifiez les champs, les dates et le montant."),
         ).toBeVisible();
-        // React resets an uncontrolled form after a server action, so refill the exact inputs.
-        await page.getByLabel("Libellé français").fill("Scolarité");
-        await page.getByLabel("Libellé anglais").fill("Tuition");
-        await page
-          .getByLabel("Année scolaire")
-          .selectOption(String(academicYear.data));
-        await page.getByLabel("Début d’effet").fill(tomorrow);
-        await page.getByLabel("Fin d’effet (incluse)").fill(lastDay);
-        await page.getByLabel("Montant", { exact: true }).fill("10000");
-        await page.getByLabel("Devise").selectOption("XOF");
-        await page.getByLabel("Fréquence").selectOption("once");
-        await page.getByLabel("Type de frais").selectOption("true");
-        await save.click();
+        await submitRule("10000");
         await expect(
           page.getByText("10000 XOF", { exact: false }),
         ).toBeVisible();
@@ -258,6 +253,7 @@ test.describe("live authentication lifecycle", () => {
         await expect(
           page.getByRole("heading", { name: "Fee configuration" }),
         ).toBeVisible();
+        await page.getByRole("link", { name: "tuition", exact: true }).click();
         await expect(page.getByText("Tuition", { exact: true })).toBeVisible();
         expect(
           await page
