@@ -226,6 +226,9 @@ test.describe("live authentication lifecycle", () => {
         await expect(
           ruleForm.getByText("Vérifiez les champs, les dates et le montant."),
         ).toBeVisible();
+        await ruleForm
+          .getByLabel("Champ d’application", { exact: true })
+          .selectOption("year");
         await submitRule("10000");
         await expect(ruleForm.getByRole("status")).toHaveText(
           "Configuration enregistrée.",

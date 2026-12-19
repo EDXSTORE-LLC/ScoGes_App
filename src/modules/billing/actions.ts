@@ -67,7 +67,16 @@ export async function saveBillingAction(
   ) => ({ ok: false, message: billingText(locale, key) });
   const contextTenant = id.safeParse(form.get("contextTenant"));
   const parsed = mutation.safeParse(Object.fromEntries(form));
-  if (!contextTenant.success || !parsed.success) return fail("invalid");
+  if (!contextTenant.success || !parsed.success) {
+    console.warn("Fee configuration validation failed", {
+      fields: parsed.success
+        ? ["contextTenant"]
+        : parsed.error.issues.map((issue) =>
+            String(issue.path[0] ?? "operation"),
+          ),
+    });
+    return fail("invalid");
+  }
 
   const ctx = await tenantPermissionContext("fees.manage", contextTenant.data);
   if (!ctx) return fail("denied");
@@ -145,12 +154,14 @@ export async function saveBillingAction(
       break;
     case "rule": {
       const amount = parseFeeAmount(data.amount, data.currency);
+      if (amount === null) return fail("invalid");
       if (
-        amount === null ||
         data.starts_on > data.ends_on ||
         (data.scope === "year") === Boolean(data.target)
-      )
+      ) {
+        console.warn("Fee rule dates or applicability failed validation");
         return fail("invalid");
+      }
       result = await client.from("fee_rule_versions").insert({
         tenant_id,
         fee_id: data.fee_id,
@@ -177,7 +188,12 @@ export async function saveBillingAction(
       result.error.message === "invalid_fee_reference"
     )
       return fail("denied");
-    if (code === "23514") return fail("invalid");
+    if (code === "23514") {
+      console.warn("Fee configuration constraint rejected write", {
+        operation: data.operation,
+      });
+      return fail("invalid");
+    }
     console.warn("Fee configuration write failed", {
       operation: data.operation,
       category: /^[A-Z0-9]{5}$/.test(code) ? code : "unknown",
