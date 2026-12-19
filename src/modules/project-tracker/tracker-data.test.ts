@@ -48,7 +48,7 @@ describe("project tracker data", () => {
         .flatMap((sprint) => sprint.features)
         .filter((feature) => feature.status === "done").length,
     );
-    expect(sprintTrackers[1].status).toBe("in_progress");
+    expect(sprintTrackers[1].status).toBe("done");
     expect(sprintTrackers[1].progress).toBe(100);
     expect(
       sprintTrackers[1].features.every(

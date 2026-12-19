@@ -1,6 +1,6 @@
 # Sprint 1 — implementation and verification record
 
-Status: **technical delivery; owner review and exact-head CI required before merge, not formally closed**.
+Status: **done for development**. See the [final closure evidence](SPRINT_1_CLOSURE.md). The implementation checkpoints below are historical.
 Active scope and business rules: [approved S1-D1–D6](SPRINT_1_DECISIONS.md).
 Branch: `feat/sprint-1-academics-students-enrollments`, based on clean main
 `2b248aaff8d85bfcdfaf9db94ca43c19852fbf99` after Sprint 0 closure PR #12.

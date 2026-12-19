@@ -3,7 +3,7 @@ import { sprintTrackers, type SprintTracker } from "./tracker-data";
 const english = [
   [
     "Platform foundations",
-    "Sprint 0 formally closed for development only. Security and quality verified; residual risks accepted with their existing gates. Preview, pilot and production retain their own requirements. Sprint 1 separately authorized and awaiting owner review.",
+    "Sprint 0 formally closed for development only. Security and quality verified; residual risks accepted with their existing gates. Preview, pilot and production retain their own requirements.",
     [
       [
         "Workspace and quality",
@@ -33,7 +33,7 @@ const english = [
   ],
   [
     "Academics, students, guardians and imports",
-    "Features delivered and verified in French/English. Owner and PR review pending; sprint not formally closed. Hosted migration and deployment not performed.",
+    "Sprint 1 is complete for development. CI and hosted French and English validation passed. Pilot and Production remain separately gated.",
     [
       [
         "Academic references",
