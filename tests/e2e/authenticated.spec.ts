@@ -227,6 +227,17 @@ test.describe("live authentication lifecycle", () => {
           ruleForm.getByText("Vérifiez les champs, les dates et le montant."),
         ).toBeVisible();
         await submitRule("10000");
+        await expect(ruleForm.getByRole("status")).toHaveText(
+          "Configuration enregistrée.",
+        );
+        const created = await owner.client
+          .from("fee_rule_versions")
+          .select("amount_minor")
+          .eq("tenant_id", tenantId)
+          .eq("label_en", "Tuition")
+          .single();
+        expect(created.error?.code).toBeUndefined();
+        expect(created.data?.amount_minor).toBe(10000);
         await expect(
           page.getByText("10000 XOF", { exact: false }),
         ).toBeVisible();

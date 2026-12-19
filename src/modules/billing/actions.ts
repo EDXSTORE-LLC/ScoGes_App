@@ -178,6 +178,10 @@ export async function saveBillingAction(
     )
       return fail("denied");
     if (code === "23514") return fail("invalid");
+    console.warn("Fee configuration write failed", {
+      operation: data.operation,
+      category: /^[A-Z0-9]{5}$/.test(code) ? code : "unknown",
+    });
     return fail("unavailable");
   }
   revalidatePath("/dashboard/billing/fees");
