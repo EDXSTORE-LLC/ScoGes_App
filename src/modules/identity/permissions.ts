@@ -20,6 +20,8 @@ const schoolPermissions: Permission[] = [
 export const rolePermissions: Record<TenantRole, Permission[]> = {
   tenant_admin: [
     ...schoolPermissions,
+    "fees.read",
+    "fees.manage",
     "tenant.settings.read",
     "tenant.settings.write",
     "users.read",

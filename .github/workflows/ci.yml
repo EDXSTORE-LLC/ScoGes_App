@@ -160,6 +160,12 @@ jobs:
           path: test-results/e2e-summary.json
           retention-days: 7
           if-no-files-found: ignore
+      - name: Verify fee migration over the Sprint 1 baseline
+        run: |
+          supabase db reset --local --no-seed --version 20261119210612 > "$RUNNER_TEMP/sprint-one-replay.log" 2>&1
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/fee_upgrade_fixture.sql
+          supabase migration up --local > "$RUNNER_TEMP/fee-upgrade.log" 2>&1
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/fee_upgrade_assert.sql
       - name: Dispose isolated services
         if: always()
         run: |

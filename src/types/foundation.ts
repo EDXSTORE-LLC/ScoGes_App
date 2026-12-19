@@ -5,6 +5,8 @@ export type TenantRole =
 
 export type Permission =
   | `${"academics" | "students" | "guardians" | "enrollments"}.${"read" | "write" | "archive"}`
+  | "fees.read"
+  | "fees.manage"
   | "imports.preview"
   | "imports.commit"
   | "tenant.settings.read"
