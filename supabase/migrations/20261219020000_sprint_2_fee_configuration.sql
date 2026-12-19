@@ -131,9 +131,10 @@ begin
     raise exception 'stale_fee_revision' using errcode = '40001';
   end if;
   new.updated_at := clock_timestamp();
-  if tg_table_name = 'fee_rule_versions' and
-     (new.ends_on >= old.ends_on or new.ends_on < local_day) then
-    raise exception 'invalid_fee_window' using errcode = '23514';
+  if tg_table_name = 'fee_rule_versions' then
+    if new.ends_on >= old.ends_on or new.ends_on < local_day then
+      raise exception 'invalid_fee_window' using errcode = '23514';
+    end if;
   end if;
   if tg_table_name = 'fee_definitions' then
     if old.archived_at is not null or new.archived_at is null then
