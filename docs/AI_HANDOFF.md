@@ -1,5 +1,15 @@
 # Shared handoff — Claude, Codex and Antigravity
 
+S2-D1 is **DONE**, owner acceptance **APPROVED**. See
+[final development closure and regression evidence](SPRINT_2_FEE_CONFIGURATION.md).
+The fee milestone is complete; Sprint 2 is in progress at 33%. Invoices and
+installments remain planned. Await explicit S2-D2 authorization.
+The permanent authenticated cross-tenant update regression uses disposable
+fixtures and the application's fee-table RLS. Hosted synthetic fixtures remain
+retained. Pilot and Production retain their separate release gates.
+
+The older operational entries below are historical.
+
 Sprint 1 technical delivery is ready for owner review, not formal closure. See
 [executed evidence and rollout gates](SPRINT_1_IMPLEMENTATION.md): functional head
 `ddeb877` passed CI [44626834646](https://github.com/Edleben/ScoGes_App/actions/runs/44626834646),

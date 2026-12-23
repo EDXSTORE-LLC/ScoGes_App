@@ -143,8 +143,8 @@ export const sprintTrackers: SprintTracker[] = [
     id: "sprint-2",
     label: "Sprint 2",
     objective: "Frais, facturation et echeanciers",
-    status: "planned",
-    progress: 0,
+    status: "in_progress",
+    progress: 33,
     summary:
       "Configuration des frais, remises, penalites, factures, lignes et plans de paiement.",
     features: [
@@ -153,8 +153,8 @@ export const sprintTrackers: SprintTracker[] = [
         title: "Configuration des frais",
         description:
           "Frais par annee, programme, niveau, classe, categorie ou eleve.",
-        status: "planned",
-        progress: 0,
+        status: "done",
+        progress: 100,
         ownerArea: "Billing",
       },
       {

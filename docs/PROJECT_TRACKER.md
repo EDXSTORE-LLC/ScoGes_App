@@ -1,5 +1,13 @@
 # Project tracker
 
+S2-D1 closure: **DONE**, owner acceptance **APPROVED**. The
+[fee configuration closure evidence](SPRINT_2_FEE_CONFIGURATION.md) records
+passed hosted FR/EN, precision, versioning, categories, registrar/cashier
+denials, tenant isolation, safe responses, audit and disposable update isolation.
+Sprint 2 is **in_progress / 33%** from one of three completed milestones;
+invoices and installments remain planned at zero. S2-D2 requires separate
+owner authorization. Existing pilot and Production release gates still apply.
+
 Sprint 1 closure checkpoint — **2026-12-19**. Status: **done / 100%** for
 development. [Final Sprint 1 evidence](SPRINT_1_CLOSURE.md) records the delivery,
 disposable verification, protected Preview acceptance and residual risks.
@@ -12,7 +20,7 @@ The dashboard also retains its Sprint 0 validation checkpoint from 2026-11-19
 [checkpoint CI](https://github.com/Edleben/ScoGes_App/actions/runs/44626834646)).
 
 The dated entries below are historical. Sprint 0 remains closed for development,
-Sprint 2 remains planned, and pilot and Production require separate approval.
+S2-D1 is owner-accepted; S2-D2 remains planned, and pilot and Production require separate approval.
 
 Owner acceptance — **2026-11-19**: the owner explicitly accepts Sprint 0 for
 **development-only closure**, including documented residual risks with their
@@ -42,14 +50,14 @@ This Markdown tracker and the UI consume the same milestone definitions in `src/
 
 ## Sprint status
 
-| ID       | Status  | Progress | Scope                                       |
-| -------- | ------- | -------- | ------------------------------------------- |
-| sprint-0 | done    | 100%     | Fondations plateforme                       |
-| sprint-1 | done    | 100%     | Academique, eleves, responsables et imports |
-| sprint-2 | planned | 0%       | Frais, facturation et echeanciers           |
-| sprint-3 | planned | 0%       | Paiements, rapprochement et recus           |
-| sprint-4 | planned | 0%       | Recouvrement et communications              |
-| sprint-5 | planned | 0%       | Reporting et administration avancee         |
+| ID       | Status      | Progress | Scope                                       |
+| -------- | ----------- | -------- | ------------------------------------------- |
+| sprint-0 | done        | 100%     | Fondations plateforme                       |
+| sprint-1 | done        | 100%     | Academique, eleves, responsables et imports |
+| sprint-2 | in_progress | 33%      | Frais, facturation et echeanciers           |
+| sprint-3 | planned     | 0%       | Paiements, rapprochement et recus           |
+| sprint-4 | planned     | 0%       | Recouvrement et communications              |
+| sprint-5 | planned     | 0%       | Reporting et administration avancee         |
 
 ## Milestones
 
@@ -65,7 +73,7 @@ This Markdown tracker and the UI consume the same milestone definitions in `src/
 | students-guardians         | done    | 100%     | sprint-1 | Eleves et responsables                      |
 | enrollments                | done    | 100%     | sprint-1 | Inscriptions                                |
 | imports                    | done    | 100%     | sprint-1 | Imports CSV/XLSX                            |
-| fee-configuration          | planned | 0%       | sprint-2 | Configuration des frais                     |
+| fee-configuration          | done    | 100%     | sprint-2 | Configuration des frais                     |
 | invoices                   | planned | 0%       | sprint-2 | Factures                                    |
 | installments               | planned | 0%       | sprint-2 | Echeanciers                                 |
 | payment-abstraction        | planned | 0%       | sprint-3 | Abstraction paiement                        |

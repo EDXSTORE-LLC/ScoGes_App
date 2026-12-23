@@ -181,3 +181,50 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- Authenticated cross-tenant update returns no foreign data and has no effects.
+-- Privileged access is confined to snapshotting and inspecting disposable fixtures.
+reset role;
+select set_config('test.fee_before',
+  (select to_jsonb(f)::text from public.fee_definitions f
+   where id = current_setting('test.fee_id')::uuid), true);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', current_setting('test.user_b'), true);
+select set_config('request.jwt.claims',
+  json_build_object('sub', current_setting('test.user_b'), 'role', 'authenticated')::text, true);
+
+do $$
+declare
+  returned_rows jsonb;
+begin
+  if current_user <> 'authenticated' or auth.uid() <> current_setting('test.user_b')::uuid then
+    raise exception 'fee_test_update_wrong_principal';
+  end if;
+  with attempted as (
+    update public.fee_definitions
+    set archived_at = clock_timestamp(), revision = revision + 1
+    where id = current_setting('test.fee_id')::uuid
+    returning id, code, revision, archived_at
+  )
+  select coalesce(jsonb_agg(to_jsonb(attempted)), '[]'::jsonb)
+  into returned_rows from attempted;
+  if returned_rows <> '[]'::jsonb then
+    raise exception 'fee_test_cross_tenant_update_or_response_leak';
+  end if;
+end $$;
+
+reset role;
+do $$
+begin
+  if (select to_jsonb(f) from public.fee_definitions f
+      where id = current_setting('test.fee_id')::uuid)
+      is distinct from current_setting('test.fee_before')::jsonb then
+    raise exception 'fee_test_cross_tenant_update_changed_target';
+  end if;
+  if exists (select 1 from public.audit_events
+             where actor_user_id = current_setting('test.user_b')::uuid
+               and action like 'fee.%') then
+    raise exception 'fee_test_cross_tenant_update_audit';
+  end if;
+end $$;
