@@ -31,12 +31,20 @@ type Props = {
   enrollments: Enrollment[];
   terms: { id: string; year_id: string; name: string }[];
   drafts: Draft[];
+  categories: {
+    enrollment_id: string;
+    billing_categories: { label_fr: string; label_en: string } | null;
+  }[];
   snapshots: {
     draft_id: string;
     snapshot_revision: number;
     label_fr: string;
     label_en: string;
     total_minor: number;
+    fee_id: string;
+    adjustment_kind: Edit["kind"] | null;
+    adjustment_value: number | null;
+    adjustment_reason: string | null;
   }[];
 };
 type Result = Awaited<ReturnType<typeof executeInvoiceDraftAction>>;
@@ -53,6 +61,7 @@ export function InvoiceDraftEditor({
   terms,
   drafts,
   snapshots,
+  categories,
 }: Props) {
   const fr = locale === "fr";
   const tr = (f: string, e: string) => (fr ? f : e);
@@ -71,6 +80,9 @@ export function InvoiceDraftEditor({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const selected = enrollments.find(({ id }) => id === enrollment);
   const draft = drafts.find(({ id }) => id === draftId);
+  const category = categories.find(
+    (item) => item.enrollment_id === enrollment,
+  )?.billing_categories;
 
   function invalidatePreview() {
     setLines(null);
@@ -173,6 +185,39 @@ export function InvoiceDraftEditor({
           return;
         }
         if (result.lines) {
+          if (draft && !lines) {
+            const previous = snapshots.filter(
+              (line) =>
+                line.draft_id === draft.id &&
+                line.snapshot_revision === draft.revision,
+            );
+            const prior = new Map(previous.map((line) => [line.fee_id, line]));
+            const available = result.lines.filter(
+              (line) =>
+                line.availability === "available" && prior.has(line.fee_id),
+            );
+            setOptional(
+              available
+                .filter((line) => !line.mandatory)
+                .map((line) => line.fee_id),
+            );
+            const restored: Record<string, Edit> = {};
+            for (const line of available) {
+              const saved = prior.get(line.fee_id);
+              if (saved?.adjustment_kind && saved.adjustment_value !== null) {
+                restored[line.fee_id] = {
+                  kind: saved.adjustment_kind,
+                  value: feeAmountText(
+                    String(saved.adjustment_value),
+                    saved.adjustment_kind === "percent" ? "USD" : currency,
+                    locale,
+                  ),
+                  reason: saved.adjustment_reason ?? "",
+                };
+              }
+            }
+            setEdits(restored);
+          }
           setLines(result.lines);
           return;
         }
@@ -330,6 +375,16 @@ export function InvoiceDraftEditor({
             ))}
           </select>
         </label>
+        {selected && (
+          <p>
+            {tr("Catégorie de facturation", "Billing category")} ·{" "}
+            {category
+              ? fr
+                ? category.label_fr
+                : category.label_en
+              : tr("Aucune", "None")}
+          </p>
+        )}
         <Button type="button" onClick={() => run("preview")}>
           {tr("Prévisualiser les frais", "Preview fees")}
         </Button>

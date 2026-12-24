@@ -93,6 +93,7 @@ begin
     reduction := 0;
     penalty := 0;
     reason := null;
+    adjustment_value := null;
     if adjustment is not null then
       reason := btrim(adjustment->>'reason');
       if jsonb_typeof(adjustment) <> 'object'
@@ -119,10 +120,10 @@ begin
     insert into public.invoice_draft_lines
       (tenant_id, draft_id, enrollment_id, year_id, currency, minor_unit_scale,
        snapshot_revision, fee_id, rule_version_id, occurrence_key, label_fr, label_en,
-       base_minor, reduction_minor, penalty_minor, adjustment_reason)
+       base_minor, reduction_minor, penalty_minor, adjustment_kind, adjustment_value, adjustment_reason)
     values (target_tenant, draft.id, target_enrollment, target_year, draft_currency, scale,
             next_revision, selected.fee_id, selected.rule_version_id, selected.occurrence_key,
-            selected.label_fr, selected.label_en, selected.amount_minor, reduction, penalty, reason);
+            selected.label_fr, selected.label_en, selected.amount_minor, reduction, penalty, adjustment->>'kind', adjustment_value, reason);
   end loop;
 
   if cardinality(processed) = 0

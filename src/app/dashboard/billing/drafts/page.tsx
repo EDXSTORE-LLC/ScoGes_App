@@ -16,7 +16,7 @@ export default async function InvoiceDraftsPage() {
   if (!ctx)
     return <p role="status">{fr ? "Accès refusé." : "Access denied."}</p>;
   const tenant = ctx.membership.tenantId;
-  const [enrollments, terms, drafts] = await Promise.all([
+  const [enrollments, terms, drafts, categories] = await Promise.all([
     ctx.client
       .from("enrollments")
       .select("id,year_id,students(code,name),academic_years(name)")
@@ -38,8 +38,19 @@ export default async function InvoiceDraftsPage() {
       .is("discarded_at", null)
       .order("created_at", { ascending: false })
       .limit(100),
+    ctx.client
+      .from("enrollment_billing_categories")
+      .select("enrollment_id,billing_categories(label_fr,label_en)")
+      .eq("tenant_id", tenant)
+      .limit(500)
+      .returns<
+        {
+          enrollment_id: string;
+          billing_categories: { label_fr: string; label_en: string } | null;
+        }[]
+      >(),
   ]);
-  if (enrollments.error || terms.error || drafts.error)
+  if (enrollments.error || terms.error || drafts.error || categories.error)
     return (
       <p role="status">
         {fr ? "Brouillons indisponibles." : "Drafts unavailable."}
@@ -49,7 +60,9 @@ export default async function InvoiceDraftsPage() {
   const draftLines = drafts.data.length
     ? await ctx.client
         .from("invoice_draft_lines")
-        .select("draft_id,snapshot_revision,label_fr,label_en,total_minor")
+        .select(
+          "draft_id,snapshot_revision,fee_id,label_fr,label_en,total_minor,adjustment_kind,adjustment_value,adjustment_reason",
+        )
         .eq("tenant_id", tenant)
         .in(
           "draft_id",
@@ -75,6 +88,7 @@ export default async function InvoiceDraftsPage() {
         locale={locale}
         enrollments={enrollments.data}
         terms={terms.data}
+        categories={categories.data}
         drafts={drafts.data}
         snapshots={draftLines.data ?? []}
       />

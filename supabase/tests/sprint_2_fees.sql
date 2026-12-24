@@ -356,6 +356,20 @@ begin
   retry := public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
     null, bill_date, 'XOF', null, null, request_key, array[]::uuid[], '{}'::jsonb);
   if draft is distinct from retry then raise exception 'invoice_create_retry_failed'; end if;
+  begin
+    perform public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
+      null, bill_date, 'XOF', null, null, request_key, array[]::uuid[],
+      jsonb_build_object(fee::text, jsonb_build_object('kind', 'fixed', 'value', 1, 'reason', 'Different request')));
+    raise exception 'invoice_conflicting_retry_succeeded';
+  exception when unique_violation then
+    if sqlerrm <> 'invoice_request_conflict' then raise; end if;
+  end;
+  begin
+    perform public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
+      null, bill_date, 'USD', draft, 1, null, array[]::uuid[], '{}'::jsonb);
+    raise exception 'invoice_currency_change_succeeded';
+  exception when serialization_failure then null;
+  end;
 
   perform public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
     null, bill_date, 'XOF', draft, 1, null, array[]::uuid[],
@@ -363,6 +377,12 @@ begin
   if (select array_agg(total_minor order by snapshot_revision) from public.invoice_draft_lines where draft_id = draft)
     is distinct from array[101,50]::bigint[] then
     raise exception 'invoice_snapshot_history_wrong';
+  end if;
+  if not exists (select 1 from public.invoice_draft_lines
+      where draft_id = draft and snapshot_revision = 2
+        and adjustment_kind = 'percent' and adjustment_value = 5000
+        and adjustment_reason = 'Scholarship') then
+    raise exception 'invoice_adjustment_intent_not_retained';
   end if;
   if (select count(*) from app_private.invoice_fee_reservations where draft_id = draft) <> 1 then
     raise exception 'invoice_reservation_count_wrong';

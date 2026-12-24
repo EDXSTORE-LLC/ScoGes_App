@@ -99,24 +99,21 @@ changes, and duplicate reservation denial across currencies.
 
 ## Integration continuation checklist
 
-The branch includes the validated cadence, storage, discard, and save commits.
-The invoice draft dashboard and session-bound server actions are under
-integration at this checkpoint. The dashboard supports draft preview,
-adjustment entry, creation, explicit recalculation, and discard. It has not
-yet passed a browser journey. The full invoice milestone remains incomplete.
+The independent frozen install, route generation, lint, typecheck and 12
+billing unit tests passed at the server/UI integration checkpoint. The next
+slice added billing category display and restores the current snapshot's
+eligible optional selections and original adjustments when editing.
+Typecheck, fresh disposable migration replay and the full disposable database
+suite passed on that slice, including conflicting idempotency payload,
+currency-change rejection, snapshot and audit assertions.
 
-1. Finish frozen install in the isolated worktree, then run route generation,
-   typecheck, lint, and the focused billing tests. The previously shared
-   dependency directory could not resolve a bundled Next.js webpack module.
-2. Complete student billing context and editing: show resolved billing category,
-   preserve optional selections and adjustment inputs when editing, and verify
-   historical snapshots and fixed/percentage/manual adjustments in the UI.
-3. Add database cases for concurrent draft creation/reservation, recalculation
-   versus discard, conflicting retries, revocation, quarantine selection, and
-   rollback. Wire the existing historical cadence upgrade runner into CI
-   without changing its disposable-only preconditions.
-4. Add protected FR/EN browser journeys at phone width, including keyboard
-   use, invalid input, reservation conflict, snapshot display, and discard.
-5. Run the final database, browser, quality, dependency and secret suites.
-   Update the architecture, tracker and handoff with measured results before
-   opening the focused PR. Keep the invoice milestone incomplete.
+1. Add independent-connection tests for concurrent draft creation,
+   reservations and recalculation versus discard. Extend rollback coverage
+   to assert prior reservations survive a failed recalculation. Add mandatory
+   and optional quarantine and permission revocation cases.
+2. Wire the historical cadence upgrade runner into disposable CI. Add
+   protected FR/EN journeys at 312 px, including keyboard navigation,
+   validation, conflict, snapshot display, editing and discard.
+3. Run full unit, database, browser, quality, audit and secret checks.
+   Update architecture, handoff and tracker from measured results, then open
+   the implementation PR. The full invoice milestone stays incomplete.

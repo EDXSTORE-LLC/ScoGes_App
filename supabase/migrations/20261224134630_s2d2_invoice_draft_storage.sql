@@ -63,7 +63,11 @@ create table public.invoice_draft_lines (
   reduction_minor bigint not null default 0 check (reduction_minor between 0 and base_minor),
   penalty_minor bigint not null default 0 check (penalty_minor between 0 and 999999999999999),
   total_minor bigint generated always as (base_minor - reduction_minor + penalty_minor) stored,
+  adjustment_kind text check (adjustment_kind in ('fixed', 'percent', 'penalty')),
+  adjustment_value bigint check (adjustment_value between 1 and 999999999999999),
   adjustment_reason text check (length(btrim(adjustment_reason)) between 1 and 500),
+  check ((adjustment_kind is null) = (adjustment_value is null)),
+  check ((adjustment_kind is null) = (adjustment_reason is null)),
   check (total_minor between 0 and 999999999999999),
   check ((reduction_minor = 0 and penalty_minor = 0) or adjustment_reason is not null),
   foreign key (tenant_id, draft_id, enrollment_id, year_id, currency, minor_unit_scale)
