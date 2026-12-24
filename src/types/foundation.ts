@@ -7,6 +7,8 @@ export type Permission =
   | `${"academics" | "students" | "guardians" | "enrollments"}.${"read" | "write" | "archive"}`
   | "fees.read"
   | "fees.manage"
+  | "invoices.read"
+  | "invoices.manage"
   | "imports.preview"
   | "imports.commit"
   | "tenant.settings.read"

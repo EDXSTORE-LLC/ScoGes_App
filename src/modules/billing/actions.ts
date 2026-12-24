@@ -63,7 +63,14 @@ export async function saveBillingAction(
 ): Promise<BillingState> {
   const locale = getLocale(String(form.get("locale") ?? "fr"));
   const fail = (
-    key: "invalid" | "denied" | "conflict" | "stale" | "unavailable",
+    key:
+      | "invalid"
+      | "denied"
+      | "conflict"
+      | "stale"
+      | "unavailable"
+      | "cadenceLocked"
+      | "cadenceQuarantined",
   ) => ({ ok: false, message: billingText(locale, key) });
   const contextTenant = id.safeParse(form.get("contextTenant"));
   const parsed = mutation.safeParse(Object.fromEntries(form));
@@ -189,6 +196,10 @@ export async function saveBillingAction(
     )
       return fail("denied");
     if (code === "23514") {
+      if (result.error.message === "fee_year_cadence_locked")
+        return fail("cadenceLocked");
+      if (result.error.message === "fee_year_cadence_quarantined")
+        return fail("cadenceQuarantined");
       console.warn("Fee configuration constraint rejected write", {
         operation: data.operation,
       });

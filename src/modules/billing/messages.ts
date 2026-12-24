@@ -42,6 +42,10 @@ const fr = {
   invalid: "Vérifiez les champs, les dates et le montant.",
   denied: "Accès refusé ou référence indisponible.",
   conflict: "Une période se chevauche ou ce code existe déjà.",
+  cadenceLocked:
+    "La fréquence ne peut changer que pour une année scolaire ultérieure.",
+  cadenceQuarantined:
+    "Ce frais présente un conflit historique de fréquence pour cette année scolaire.",
   stale: "La configuration a changé. Actualisez avant de réessayer.",
   unavailable: "Service indisponible. Réessayez plus tard.",
   empty: "Aucun frais configuré.",
@@ -92,6 +96,9 @@ const en: Record<keyof typeof fr, string> = {
   invalid: "Check the fields, dates and amount.",
   denied: "Access denied or reference unavailable.",
   conflict: "An effective window overlaps or this code already exists.",
+  cadenceLocked: "Cadence can only change for a subsequent academic year.",
+  cadenceQuarantined:
+    "This fee has a historical cadence conflict for this academic year.",
   stale: "The configuration changed. Refresh before trying again.",
   unavailable: "Service unavailable. Try again later.",
   empty: "No fees configured.",

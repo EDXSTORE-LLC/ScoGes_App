@@ -22,6 +22,8 @@ export const rolePermissions: Record<TenantRole, Permission[]> = {
     ...schoolPermissions,
     "fees.read",
     "fees.manage",
+    "invoices.read",
+    "invoices.manage",
     "tenant.settings.read",
     "tenant.settings.write",
     "users.read",

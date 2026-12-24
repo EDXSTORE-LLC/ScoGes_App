@@ -2,8 +2,7 @@
 
 S2-D1 is **DONE**, owner acceptance **APPROVED**. See
 [final development closure and regression evidence](SPRINT_2_FEE_CONFIGURATION.md).
-The fee milestone is complete; Sprint 2 is in progress at 33%. Invoices and
-installments remain planned. Await explicit S2-D2 authorization.
+The fee milestone is complete and Sprint 2 is in progress at 33%. See the [S2-D2 integration checklist](SPRINT_2_INVOICE_DRAFTS.md#integration-continuation-checklist) for the owner-authorized draft delivery. The full invoice and installment milestones remain incomplete.
 The permanent authenticated cross-tenant update regression uses disposable
 fixtures and the application's fee-table RLS. Hosted synthetic fixtures remain
 retained. Pilot and Production retain their separate release gates.
