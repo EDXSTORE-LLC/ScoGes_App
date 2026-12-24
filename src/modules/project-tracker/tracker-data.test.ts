@@ -57,7 +57,7 @@ describe("project tracker data", () => {
     ).toBe(true);
   });
 
-  it("preserves Sprint 0 closure and keeps Sprint 2 onward inactive", () => {
+  it("preserves Sprint 0 closure and keeps later sprints inactive", () => {
     const sprint = sprintTrackers[0];
     expect(sprint.status).toBe("done");
     expect(sprint.progress).toBe(100);
@@ -74,11 +74,27 @@ describe("project tracker data", () => {
     ).toEqual([]);
     expect(
       sprintTrackers
-        .slice(2)
+        .slice(3)
         .every(
           (sprint) => sprint.status === "planned" && sprint.progress === 0,
         ),
     ).toBe(true);
+  });
+  it("records accepted S2-D1 closure while invoices and installments await authorization", () => {
+    const sprint = sprintTrackers[2];
+    expect(sprint.status).toBe("in_progress");
+    expect(sprint.progress).toBe(33);
+    expect(
+      sprint.features.map(({ id, status, progress }) => ({
+        id,
+        status,
+        progress,
+      })),
+    ).toEqual([
+      { id: "fee-configuration", status: "done", progress: 100 },
+      { id: "invoices", status: "planned", progress: 0 },
+      { id: "installments", status: "planned", progress: 0 },
+    ]);
   });
   it("computes a quantitative global progress from feature progress", () => {
     const summary = getProjectTrackerSummary();
