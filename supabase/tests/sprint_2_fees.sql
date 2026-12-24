@@ -29,7 +29,7 @@ begin
   begin
     insert into public.fee_rule_versions
       (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
-      values (tenant_a, fee, year_id, tomorrow + 10, tomorrow + 12, 'USD', 5000, 'Collision', 'Collision', false, 'term');
+      values (tenant_a, fee, year_id, tomorrow + 10, tomorrow + 12, 'USD', 5000, 'Collision', 'Collision', false, 'once');
     raise exception 'fee_test_overlap_accepted';
   exception when exclusion_violation then null;
   end;
@@ -51,7 +51,16 @@ begin
 
   insert into public.fee_rule_versions
     (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
-    values (tenant_a, fee, year_id, tomorrow + 6, tomorrow + 12, 'XOF', 5500, 'Nouvelle scolarité', 'New tuition', false, 'term');
+    values (tenant_a, fee, year_id, tomorrow + 6, tomorrow + 12, 'XOF', 5500, 'Nouvelle scolarité', 'New tuition', false, 'once');
+
+  begin
+    insert into public.fee_rule_versions
+      (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+      values (tenant_a, fee, year_id, tomorrow + 13, tomorrow + 14, 'USD', 5500, 'Période', 'Term', false, 'term');
+    raise exception 'fee_test_cadence_change_accepted';
+  exception when check_violation then
+    if sqlerrm <> 'fee_year_cadence_locked' then raise; end if;
+  end;
   if not exists (select 1 from public.fee_rule_versions
                  where id = first_version and amount_minor = 5000 and label_en = 'Tuition'
                    and cadence = 'once' and mandatory and revision = 2) then

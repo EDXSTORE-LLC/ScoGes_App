@@ -1,0 +1,98 @@
+# S2-D2 invoice draft decisions
+
+## Owner-approved B10–B12
+
+- **B10.** One active draft per tenant, enrollment, academic year, currency,
+  and canonical annual or term billing period. The billing date is not part
+  of the uniqueness key. The enrollment and any term must belong to that
+  tenant and year.
+- **B11.** Reserve an occurrence independently of the draft slot. Its key
+  includes tenant, canonical enrollment, stable fee definition, and canonical
+  year or term occurrence. Rule versions, billing dates, currencies, and draft
+  IDs do not affect the reservation key. Show eligible but reserved fees
+  separately in previews.
+- **B12.** Create idempotently. Edit, recalculate, move, and discard with a
+  revision check. Revalidate eligibility and permissions on recalculation.
+  Change the period and reservations in one transaction. Discard releases
+  them while preserving snapshots and audit history. Mandatory fees cannot
+  be omitted by client input. Issuance is outside S2-D2.
+
+## Storage design
+
+Store year and nullable term references on the draft, and derive a non-null
+period key from both the period kind and the underlying academic identifier.
+Use tenant-and-year composite foreign keys for the canonical enrollment and
+term. Store fee snapshots independently from active reservation rows so an
+atomic discard can release reservations without erasing financial evidence.
+
+Draft slots use a partial unique index over active drafts. The reservation
+table has its own unique constraint across enrollment, stable fee, and the
+typed S2-D1 occurrence key (year or term). Draft creation and recalculation
+must use the same transaction for revisions, recalculated snapshots, and
+reservations. Treat uniqueness conflicts as safe, explicit application
+outcomes and roll back any partial effects.
+
+## B13 — Academic-year cadence integrity
+
+The owner approved one cadence per tenant, stable fee definition, and academic
+year across rule versions, scopes, categories, currencies, dates, and terms.
+The existing stored values are once and term, with term representing the
+owner's per_term cadence. A later academic year may establish a new cadence.
+
+The database must enforce this independently of draft reservations. Releasing
+a reservation or archiving a fee does not release its cadence lock. A rejected
+write must preserve rule history, draft snapshots, reservations, and audit
+history. The migration requires a historical compatibility check before
+adding the constraint. Conflicting history requires owner review.
+
+## B14 — Historical cadence quarantine
+
+The development preflight found one mixed-cadence fee-year in the synthetic
+S2-D1 validation fixture. The migration classifies all existing fee-years
+without environment-specific identifiers or changes to historical versions.
+Future hosted rollout must stop for owner review if its preflight detects any
+additional conflicts beyond the approved fixture.
+
+A private registry keyed by tenant, stable fee definition, and academic year
+stores either the canonical cadence or a quarantine marker. A unique key and
+transactional insertion serialize competing cadence assignments. Application
+roles have no registry write access. Rule writes consult the registry before
+mutation. Draft preview and save must use the same classification to block
+mandatory conflicts and explain unavailable optional fees. Quarantine release
+requires a future separately approved workflow.
+
+## B15 — International currency readiness
+
+S2-D1 allows XOF, USD, and EUR in the database check, server validator, and
+fee editor. Its parser and formatter derive scale from the same fixed code
+map, and the parser accepts at most two fractional digits. Keep these
+entry points and validated behaviors in S2-D2.
+
+Each draft and each financial source snapshot should retain the currency
+code and minor-unit scale used at calculation time. Require line currency
+and scale to match the draft, including during recalculation. Sum bigint
+minor units only within that matching pair and use decimal strings at JSON
+boundaries. Keep currency in the draft slot and outside the occurrence
+reservation key. Use HALF-UP rounding on integer ratios.
+
+In a separately authorized milestone, introduce a controlled, versioned
+ISO 4217 catalog with code, minor-unit scale, effective dates, and availability.
+A tenant currency table should enforce one primary and explicitly permitted
+secondary currencies, with tenant-scoped administration and audit. Country,
+locale, currency, and time zone stay independent settings. Provider support
+will be a separate capability check. Future FX records need explicit source
+and destination codes, timestamped rate provenance, and their own rounding
+policy. No provider or FX behavior is required for draft invoices.
+
+Migrate additively. Seed the three supported currencies at scales 0, 2, and 2,
+compare legacy amounts and codes, and replace allowlists only after validated
+references exist. Retain the original code and scale in historical snapshots.
+A later catalog or tenant policy change cannot reinterpret old amounts or
+release a fee occurrence. Unsupported or withdrawn currencies should remain
+historically readable.
+
+Regression coverage should preserve XOF/USD/EUR parsing, display and rounding,
+and validate zero-, two-, and three-decimal cases before registry activation.
+Also test excessive precision, amount bounds, scale mismatch, mixed-currency
+rejection, cross-tenant currency permissions, historical snapshots after catalog
+changes, and duplicate reservation denial across currencies.

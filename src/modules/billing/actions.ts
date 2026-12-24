@@ -189,6 +189,10 @@ export async function saveBillingAction(
     )
       return fail("denied");
     if (code === "23514") {
+      if (result.error.message === "fee_year_cadence_locked")
+        return fail("cadenceLocked");
+      if (result.error.message === "fee_year_cadence_quarantined")
+        return fail("cadenceQuarantined");
       console.warn("Fee configuration constraint rejected write", {
         operation: data.operation,
       });
