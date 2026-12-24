@@ -329,3 +329,45 @@ begin
     raise exception 'invoice_discard_state_or_audit_wrong';
   end if;
 end $$;
+
+do $$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  enrollment public.enrollments%rowtype;
+  fee uuid;
+  draft uuid;
+  retry uuid;
+  request_key uuid := gen_random_uuid();
+  bill_date date;
+begin
+  select * into strict enrollment from public.enrollments where tenant_id = tenant limit 1;
+  select greatest(starts_on, current_date + 1) into bill_date
+  from public.academic_years where id = enrollment.year_id;
+  perform set_config('request.jwt.claim.sub', actor::text, true);
+  insert into public.fee_definitions (tenant_id, code)
+  values (tenant, 'invoice-test-fee') returning id into fee;
+  insert into public.fee_rule_versions
+    (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+  values (tenant, fee, enrollment.year_id, bill_date, bill_date, 'XOF', 101, 'Frais', 'Fee', true, 'once');
+
+  draft := public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
+    null, bill_date, 'XOF', null, null, request_key, array[]::uuid[], '{}'::jsonb);
+  retry := public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
+    null, bill_date, 'XOF', null, null, request_key, array[]::uuid[], '{}'::jsonb);
+  if draft is distinct from retry then raise exception 'invoice_create_retry_failed'; end if;
+
+  perform public.save_invoice_draft(actor, tenant, enrollment.id, enrollment.year_id,
+    null, bill_date, 'XOF', draft, 1, null, array[]::uuid[],
+    jsonb_build_object(fee::text, jsonb_build_object('kind', 'percent', 'value', 5000, 'reason', 'Scholarship')));
+  if (select array_agg(total_minor order by snapshot_revision) from public.invoice_draft_lines where draft_id = draft)
+    is distinct from array[101,50]::bigint[] then
+    raise exception 'invoice_snapshot_history_wrong';
+  end if;
+  if (select count(*) from app_private.invoice_fee_reservations where draft_id = draft) <> 1 then
+    raise exception 'invoice_reservation_count_wrong';
+  end if;
+  if (select count(*) from public.audit_events where target_id = draft) <> 2 then
+    raise exception 'invoice_save_audit_count_wrong';
+  end if;
+end $$;
