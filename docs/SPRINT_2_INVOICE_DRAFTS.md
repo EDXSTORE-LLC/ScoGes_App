@@ -107,14 +107,19 @@ Typecheck, fresh disposable migration replay and the full disposable database
 suite passed on that slice, including conflicting idempotency payload,
 currency-change rejection, snapshot and audit assertions.
 
-1. Add independent-connection tests for concurrent draft creation,
-   reservations and recalculation versus discard. Disposable SQL now passes
-   mandatory quarantine create/recalculate denial, optional quarantine preview
-   and selection denial, permission revocation on retry, cross-tenant mutation
-   denial, and unchanged drafts, reservations, snapshots and audit after rejection.
-2. Wire the historical cadence upgrade runner into disposable CI. Add
-   protected FR/EN journeys at 312 px, including keyboard navigation,
-   validation, conflict, snapshot display, editing and discard.
-3. Run full unit, database, browser, quality, audit and secret checks.
-   Update architecture, handoff and tracker from measured results, then open
-   the implementation PR. The full invoice milestone stays incomplete.
+1. Independent PostgreSQL connections passed three genuinely overlapping cases
+   on disposable loopback PostgreSQL: idempotent creation, competing annual
+   occurrence reservations across billing periods, and recalculation versus
+   stale discard. The resulting active draft, reservation, snapshot and audit
+   counts matched expectations. The disposable SQL suite separately covers
+   quarantine, permission revocation, tenant isolation and rollback.
+2. Both draft concurrency and historical cadence upgrade are wired into the
+   isolated CI workflow. Verify the modified workflow on the final PR head.
+3. Finish the protected FR/EN browser journeys at desktop and 312 px, including
+   keyboard navigation, focus, localized conflicts, snapshot display, editing,
+   and discard. Run full browser and database validation with the complete
+   disposable service environment. The PostgreSQL assertions passed locally,
+   but the full run stopped at the HTTP quota test with no local API URL set.
+4. Complete all final quality, audit and secret checks. Update architecture,
+   handoff and tracker from measured results, then open the implementation PR
+   and wait for exact-head CI. The full invoice milestone stays incomplete.

@@ -143,6 +143,8 @@ jobs:
         run: pnpm check:smtp
       - name: Database constraints, RLS and invitation lifecycle
         run: pnpm test:db
+      - name: Verify overlapping invoice draft transactions
+        run: node scripts/test-invoice-draft-concurrency.mjs
       - name: Install matching Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Build against disposable local services
@@ -166,6 +168,10 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/fee_upgrade_fixture.sql
           supabase migration up --local > "$RUNNER_TEMP/fee-upgrade.log" 2>&1
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/fee_upgrade_assert.sql
+      - name: Verify historical fee cadence quarantine and overlapping writes
+        run: |
+          supabase db reset --local --no-seed --version 20261219020000 > "$RUNNER_TEMP/cadence-baseline.log" 2>&1
+          node scripts/test-fee-cadence-upgrade.mjs
       - name: Dispose isolated services
         if: always()
         run: |
