@@ -88,6 +88,15 @@ export function AppShell({
               {billingText(locale, "title")}
             </Link>
           )}
+          {hasPermission(roles, "invoices.read") && (
+            <Link
+              className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              href={localizedPath("/dashboard/billing/drafts", locale) as Route}
+            >
+              <ClipboardList aria-hidden size={18} />
+              {locale === "fr" ? "Brouillons de factures" : "Invoice drafts"}
+            </Link>
+          )}
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
