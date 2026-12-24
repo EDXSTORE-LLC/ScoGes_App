@@ -237,3 +237,27 @@ begin
     raise exception 'fee_test_cross_tenant_update_audit';
   end if;
 end $$;
+
+-- Draft storage is read-only to application roles until the guarded mutation path.
+reset role;
+do $$
+declare
+  relation text;
+begin
+  foreach relation in array array[
+    'public.invoice_drafts',
+    'public.invoice_draft_lines',
+    'app_private.invoice_fee_reservations'
+  ] loop
+    if not (select relrowsecurity from pg_class where oid = relation::regclass) then
+      raise exception 'invoice_storage_rls_missing';
+    end if;
+    if has_table_privilege('authenticated', relation, 'INSERT, UPDATE, DELETE')
+       or has_table_privilege('anon', relation, 'SELECT, INSERT, UPDATE, DELETE') then
+      raise exception 'invoice_storage_unexpected_direct_grant';
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'app_private.invoice_fee_reservations', 'SELECT') then
+    raise exception 'invoice_reservation_registry_exposed';
+  end if;
+end $$;
