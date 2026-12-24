@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { parseEnv } from "node:util";
 import pg from "pg";
-import { databaseTestOptions } from "./ci/environment.mjs";
+import { databaseTestOptions, loopbackUrl } from "./ci/environment.mjs";
 
 const env = {
   ...(existsSync(".env.local")
@@ -11,6 +11,21 @@ const env = {
 };
 if (!env.DATABASE_URL)
   throw new Error("DATABASE_URL is required for database tests.");
+if (env.CI_ENFORCE_INTEGRATION === "1") {
+  if (env.DATABASE_TEST_LOCAL !== "1")
+    throw new Error(
+      "Full database integration tests require DATABASE_TEST_LOCAL=1.",
+    );
+  if (
+    !env.NEXT_PUBLIC_SUPABASE_URL ||
+    !env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.startsWith("sb_publishable_") ||
+    !env.SUPABASE_SECRET_KEY?.startsWith("sb_secret_")
+  )
+    throw new Error(
+      "Full database integration tests require the disposable API URL and keys. Load them from the local Supabase status export before running pnpm test:db.",
+    );
+  loopbackUrl(env.NEXT_PUBLIC_SUPABASE_URL);
+}
 // TLS stays mandatory for hosted databases. Only explicitly opted-in loopback
 // Docker fixtures can use the local database's unencrypted socket.
 const client = new pg.Client(databaseTestOptions(env));

@@ -115,11 +115,15 @@ currency-change rejection, snapshot and audit assertions.
    quarantine, permission revocation, tenant isolation and rollback.
 2. Both draft concurrency and historical cadence upgrade are wired into the
    isolated CI workflow. Verify the modified workflow on the final PR head.
-3. Finish the protected FR/EN browser journeys at desktop and 312 px, including
-   keyboard navigation, focus, localized conflicts, snapshot display, editing,
-   and discard. Run full browser and database validation with the complete
-   disposable service environment. The PostgreSQL assertions passed locally,
-   but the full run stopped at the HTTP quota test with no local API URL set.
-4. Complete all final quality, audit and secret checks. Update architecture,
-   handoff and tracker from measured results, then open the implementation PR
-   and wait for exact-head CI. The full invoice milestone stays incomplete.
+3. The four focused billing browser cases passed in FR and EN at 1280 px and
+   312 px. They cover enrollment context, fee preview, keyboard activation,
+   accessible labels, localized validation and reservation feedback, optional
+   selection, adjustments, draft reopening, recalculation, confirmed discard
+   and horizontal overflow.
+4. The full disposable database suite passed with environment values exported by
+   local Supabase status, including authenticated PostgREST HTTP 429 and
+   atomicity assertions. Full-integration mode now checks for the local flags,
+   loopback API URL and disposable key configuration before connecting.
+5. Run the complete browser suite and all quality and security checks on the
+   final PR head. Record the exact-head CI result before owner review. The full
+   invoice milestone stays incomplete.

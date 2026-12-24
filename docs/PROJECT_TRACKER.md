@@ -5,8 +5,7 @@ S2-D1 closure: **DONE**, owner acceptance **APPROVED**. The
 passed hosted FR/EN, precision, versioning, categories, registrar/cashier
 denials, tenant isolation, safe responses, audit and disposable update isolation.
 Sprint 2 is **in_progress / 33%** from one of three completed milestones;
-invoices and installments remain planned at zero. S2-D2 requires separate
-owner authorization. Existing pilot and Production release gates still apply.
+owner-authorized S2-D2 draft delivery and validation are in progress. The full invoice and installment milestones remain incomplete. Existing pilot and Production release gates still apply.
 
 Sprint 1 closure checkpoint — **2026-12-19**. Status: **done / 100%** for
 development. [Final Sprint 1 evidence](SPRINT_1_CLOSURE.md) records the delivery,
@@ -20,7 +19,7 @@ The dashboard also retains its Sprint 0 validation checkpoint from 2026-11-19
 [checkpoint CI](https://github.com/Edleben/ScoGes_App/actions/runs/44626834646)).
 
 The dated entries below are historical. Sprint 0 remains closed for development,
-S2-D1 is owner-accepted; S2-D2 remains planned, and pilot and Production require separate approval.
+S2-D1 is owner-accepted. Pilot and Production require separate approval.
 
 Owner acceptance — **2026-11-19**: the owner explicitly accepts Sprint 0 for
 **development-only closure**, including documented residual risks with their
