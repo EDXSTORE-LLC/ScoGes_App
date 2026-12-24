@@ -108,9 +108,10 @@ suite passed on that slice, including conflicting idempotency payload,
 currency-change rejection, snapshot and audit assertions.
 
 1. Add independent-connection tests for concurrent draft creation,
-   reservations and recalculation versus discard. Extend rollback coverage
-   to assert prior reservations survive a failed recalculation. Add mandatory
-   and optional quarantine and permission revocation cases.
+   reservations and recalculation versus discard. Disposable SQL now passes
+   mandatory quarantine create/recalculate denial, optional quarantine preview
+   and selection denial, permission revocation on retry, cross-tenant mutation
+   denial, and unchanged drafts, reservations, snapshots and audit after rejection.
 2. Wire the historical cadence upgrade runner into disposable CI. Add
    protected FR/EN journeys at 312 px, including keyboard navigation,
    validation, conflict, snapshot display, editing and discard.

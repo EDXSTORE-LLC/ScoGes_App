@@ -391,3 +391,86 @@ begin
     raise exception 'invoice_save_audit_count_wrong';
   end if;
 end $$;
+
+do $$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  existing public.invoice_drafts%rowtype;
+  fee uuid;
+  optional_fee uuid;
+  read_count int;
+begin
+  select * into strict existing from public.invoice_drafts
+  where tenant_id = tenant and discarded_at is null;
+  select l.fee_id into strict fee from public.invoice_draft_lines l
+  where l.draft_id = existing.id and l.snapshot_revision = existing.revision;
+  perform set_config('request.jwt.claim.sub', actor::text, true);
+
+  -- Fixture for the registry outcome established by the historical upgrade test.
+  update app_private.fee_year_cadences set cadence = null
+  where (tenant_id, fee_id, year_id) = (tenant, fee, existing.year_id);
+  begin
+    perform public.save_invoice_draft(actor, tenant, existing.enrollment_id, existing.year_id,
+      null, existing.billing_date, 'XOF', existing.id, existing.revision, null, array[]::uuid[], '{}'::jsonb);
+    raise exception 'invoice_mandatory_quarantine_recalculated';
+  exception when check_violation then
+    if sqlerrm <> 'invoice_mandatory_cadence_quarantined' then raise; end if;
+  end;
+  begin
+    perform public.save_invoice_draft(actor, tenant, existing.enrollment_id, existing.year_id,
+      null, existing.billing_date, 'USD', null, null, gen_random_uuid(), array[]::uuid[], '{}'::jsonb);
+    raise exception 'invoice_mandatory_quarantine_created';
+  exception when check_violation then
+    if sqlerrm <> 'invoice_mandatory_cadence_quarantined' then raise; end if;
+  end;
+  update app_private.fee_year_cadences set cadence = 'once'
+  where (tenant_id, fee_id, year_id) = (tenant, fee, existing.year_id);
+
+  insert into public.fee_definitions (tenant_id, code)
+  values (tenant, 'invoice-optional-quarantine') returning id into optional_fee;
+  insert into public.fee_rule_versions
+    (tenant_id, fee_id, year_id, starts_on, ends_on, currency, amount_minor, label_fr, label_en, mandatory, cadence)
+  values (tenant, optional_fee, existing.year_id, existing.billing_date, existing.billing_date,
+          'XOF', 50, 'Option', 'Option', false, 'once');
+  update app_private.fee_year_cadences set cadence = null
+  where (tenant_id, fee_id, year_id) = (tenant, optional_fee, existing.year_id);
+
+  select count(*) into read_count from public.resolve_invoice_draft_fees(
+    actor, tenant, existing.enrollment_id, existing.year_id, null,
+    existing.billing_date, 'XOF', existing.id
+  ) r where r.fee_id = optional_fee and r.availability = 'quarantined' and not r.mandatory;
+  if read_count <> 1 then raise exception 'invoice_optional_quarantine_not_explained'; end if;
+  begin
+    perform public.save_invoice_draft(actor, tenant, existing.enrollment_id, existing.year_id,
+      null, existing.billing_date, 'XOF', existing.id, existing.revision, null, array[optional_fee], '{}'::jsonb);
+    raise exception 'invoice_optional_quarantine_selected';
+  exception when check_violation then
+    if sqlerrm <> 'invoice_selection_unavailable' then raise; end if;
+  end;
+
+  delete from public.membership_roles
+  where membership_id = current_setting('test.membership_a')::uuid
+    and role_id = (select id from public.roles where key = 'tenant_admin');
+  begin
+    perform public.save_invoice_draft(actor, tenant, existing.enrollment_id, existing.year_id,
+      null, existing.billing_date, 'XOF', null, null, existing.creation_key, array[]::uuid[], '{}'::jsonb);
+    raise exception 'invoice_revoked_retry_succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.save_invoice_draft(current_setting('test.user_b')::uuid, tenant, existing.enrollment_id,
+      existing.year_id, null, existing.billing_date, 'XOF', existing.id, existing.revision, null, array[]::uuid[], '{}'::jsonb);
+    raise exception 'invoice_foreign_recalculation_succeeded';
+  exception when insufficient_privilege then null;
+  end;
+
+  if (select to_jsonb(d) from public.invoice_drafts d where id = existing.id)
+       is distinct from to_jsonb(existing)
+    or (select count(*) from app_private.invoice_fee_reservations where draft_id = existing.id and fee_id = fee) <> 1
+    or (select array_agg(total_minor order by snapshot_revision) from public.invoice_draft_lines where draft_id = existing.id)
+       is distinct from array[101,50]::bigint[]
+    or (select count(*) from public.audit_events where tenant_id = tenant and action like 'invoice.%') <> 3 then
+    raise exception 'invoice_failed_mutation_not_atomic';
+  end if;
+end $$;
