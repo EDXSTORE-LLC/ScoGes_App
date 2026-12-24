@@ -261,3 +261,71 @@ begin
     raise exception 'invoice_reservation_registry_exposed';
   end if;
 end $$;
+
+reset role;
+insert into public.membership_roles (membership_id, role_id)
+select current_setting('test.membership_a')::uuid, id
+from public.roles where key = 'tenant_admin';
+
+do $$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  enrollment public.enrollments%rowtype;
+  draft uuid;
+begin
+  if has_function_privilege('authenticated', 'public.discard_invoice_draft(uuid,uuid,uuid,bigint)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.discard_invoice_draft(uuid,uuid,uuid,bigint)', 'EXECUTE') then
+    raise exception 'invoice_discard_exposed';
+  end if;
+  select * into strict enrollment from public.enrollments where tenant_id = tenant limit 1;
+  insert into public.invoice_drafts
+    (tenant_id, enrollment_id, year_id, billing_date, currency, minor_unit_scale, creation_key, created_by)
+  values (tenant, enrollment.id, enrollment.year_id, current_date, 'XOF', 0, gen_random_uuid(), actor)
+  returning id into draft;
+  insert into app_private.invoice_fee_reservations
+    (tenant_id, enrollment_id, fee_id, occurrence_key, draft_id)
+  values (tenant, enrollment.id, current_setting('test.fee_id')::uuid,
+          'year:' || enrollment.year_id::text, draft);
+  perform set_config('test.invoice_draft_discard', draft::text, true);
+end $$;
+
+set local role service_role;
+do $$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  draft uuid := current_setting('test.invoice_draft_discard')::uuid;
+begin
+  begin
+    perform public.discard_invoice_draft(current_setting('test.user_b')::uuid, tenant, draft, 1);
+    raise exception 'invoice_cross_tenant_discard_succeeded';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.discard_invoice_draft(actor, tenant, draft, 2);
+    raise exception 'invoice_stale_discard_succeeded';
+  exception when serialization_failure then null;
+  end;
+  if public.discard_invoice_draft(actor, tenant, draft, 1) <> 2 then
+    raise exception 'invoice_discard_revision_wrong';
+  end if;
+end $$;
+
+reset role;
+do $$
+declare
+  draft uuid := current_setting('test.invoice_draft_discard')::uuid;
+begin
+  if not exists (
+    select 1 from public.invoice_drafts where id = draft and discarded_at is not null and revision = 2
+  ) or exists (
+    select 1 from app_private.invoice_fee_reservations where draft_id = draft
+  ) or (
+    select count(*) from public.audit_events where target_id = draft
+      and action = 'invoice.draft_discarded'
+      and actor_user_id = current_setting('test.user_a')::uuid
+  ) <> 1 then
+    raise exception 'invoice_discard_state_or_audit_wrong';
+  end if;
+end $$;
