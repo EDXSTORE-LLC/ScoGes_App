@@ -54,11 +54,17 @@ try {
 
   const save = (
     client,
-    { key = null, id = null, revision = null, period = null },
+    {
+      key = null,
+      id = null,
+      revision = null,
+      period = null,
+      date = draft.billing_date,
+    },
   ) =>
     client.query(
       "select public.save_invoice_draft($1,$2,$3,$4,$5,$6,'XOF',$7,$8,$9,array[]::uuid[],'{}'::jsonb) as id",
-      [...args, period, draft.billing_date, id, revision, key],
+      [...args, period, date, id, revision, key],
     );
   const race = async (winner, competitor) => {
     for (const client of [first, second]) {
@@ -136,6 +142,53 @@ try {
     audits: 8,
     attributed: true,
   });
+  await setup.query("select set_config('request.jwt.claim.sub',$1,false)", [
+    args[0],
+  ]);
+  const {
+    rows: [termFee],
+  } = await setup.query(
+    "insert into fee_definitions(tenant_id,code) values($1,'invoice-term-fee') returning id",
+    [args[1]],
+  );
+  await setup.query(
+    "insert into fee_rule_versions(tenant_id,fee_id,year_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence) values($1,$2,$3,$4,$4::date+2,'XOF',100,'Terme','Term',true,'term')",
+    [args[1], termFee.id, args[3], draft.billing_date],
+  );
+  for (const offset of [1, 2]) {
+    const {
+      rows: [period],
+    } = await setup.query(
+      "insert into academic_terms(tenant_id,year_id,code,name,starts_on,ends_on) values($1,$2,$3,$3,$4::date+$5::int,$4::date+$5::int) returning id, starts_on",
+      [
+        args[1],
+        args[3],
+        "invoice-term-" + (offset + 1),
+        draft.billing_date,
+        offset,
+      ],
+    );
+    await save(setup, {
+      key: randomUUID(),
+      period: period.id,
+      date: period.starts_on,
+    });
+  }
+  await save(setup, { key: randomUUID(), period: term.id });
+  await assert.rejects(save(setup, { key: randomUUID(), period: term.id }), {
+    code: "23505",
+    constraint: "invoice_drafts_active_period",
+  });
+  const {
+    rows: [periods],
+  } = await setup.query(
+    "select count(*)::int as occurrences, count(distinct occurrence_key)::int as unique_occurrences from app_private.invoice_fee_reservations where tenant_id=$1 and fee_id=$2",
+    [args[1], termFee.id],
+  );
+  assert.deepEqual(periods, { occurrences: 3, unique_occurrences: 3 });
+  console.log(
+    "Three distinct term slots and occurrences, with duplicate slot denial: passed",
+  );
   console.log(
     "Overlapping invoice replay, occurrence reservation, and recalculation/discard: 3 passed",
   );

@@ -111,7 +111,7 @@ currency-change rejection, snapshot and audit assertions.
    on disposable loopback PostgreSQL: idempotent creation, competing annual
    occurrence reservations across billing periods, and recalculation versus
    stale discard. The resulting active draft, reservation, snapshot and audit
-   counts matched expectations. The disposable SQL suite separately covers
+   counts matched expectations. A separate assertion verified three distinct term slots and occurrences plus duplicate-slot denial. The disposable SQL suite separately covers
    quarantine, permission revocation, tenant isolation and rollback.
 2. Both draft concurrency and historical cadence upgrade are wired into the
    isolated CI workflow. Verify the modified workflow on the final PR head.
