@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { tenantPermissionContext } from "@/lib/auth/tenant-permission";
 import { requestLimit } from "@/lib/security/request-limit";
+import { isDraftLineMinor } from "./draft-amount";
 import { createDraftTransactionClient } from "./draft-transactions";
 
 const id = z.uuid();
@@ -58,7 +59,8 @@ const previewSchema = z
       occurrence_key: z.string().nullable(),
       label_fr: z.string(),
       label_en: z.string(),
-      amount_minor: z.number().int().nonnegative().safe().transform(String),
+      amount_minor: z.string().refine(isDraftLineMinor),
+      currency: z.enum(["XOF", "USD", "EUR"]),
       mandatory: z.boolean(),
       availability: z.enum(statuses),
     }),
@@ -74,6 +76,9 @@ function failure(code?: string, message?: string) {
   if (message === "invoice_term_required") return "termRequired" as const;
   if (message === "invoice_selection_unavailable")
     return "selectionUnavailable" as const;
+  if (message === "invoice_fee_applicability_ambiguous")
+    return "ambiguous" as const;
+  if (message === "invoice_fee_preview_limit") return "previewLimit" as const;
   if (code === "23514") return "invalid" as const;
   return "unavailable" as const;
 }
@@ -114,7 +119,7 @@ export async function executeInvoiceDraftAction(input: unknown) {
     draft_currency: data.currency,
   };
   if (data.operation === "preview") {
-    const result = await client.rpc("resolve_invoice_draft_fees", {
+    const result = await client.rpc("preview_invoice_draft_fees", {
       ...args,
       current_draft: data.draft,
     });

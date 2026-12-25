@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { executeInvoiceDraftAction } from "./draft-actions";
+import { loadInvoiceDraft, loadInvoiceTerms } from "./draft-reader";
+import { draftPercentageText, parseDraftPercentage } from "./draft-amount";
+import type { BillingEnrollment } from "./draft-read-model";
 import {
   feeAmountText,
   feeCurrencies,
@@ -11,42 +14,19 @@ import {
   type FeeCurrency,
 } from "./money";
 
-type Enrollment = {
-  id: string;
-  year_id: string;
-  students: { code: string; name: string } | null;
-  academic_years: { name: string } | null;
-};
-type Draft = {
-  id: string;
-  enrollment_id: string;
-  year_id: string;
-  term_id: string | null;
-  billing_date: string;
-  currency: string;
-  revision: number;
-};
 type Props = {
   locale: "fr" | "en";
-  enrollments: Enrollment[];
-  terms: { id: string; year_id: string; name: string }[];
-  drafts: Draft[];
-  categories: {
-    enrollment_id: string;
-    billing_categories: { label_fr: string; label_en: string } | null;
+  enrollments: BillingEnrollment[];
+  drafts: {
+    id: string;
+    billing_date: string;
+    currency: string;
+    studentCode: string | null;
   }[];
-  snapshots: {
-    draft_id: string;
-    snapshot_revision: number;
-    label_fr: string;
-    label_en: string;
-    total_minor: number;
-    fee_id: string;
-    adjustment_kind: Edit["kind"] | null;
-    adjustment_value: number | null;
-    adjustment_reason: string | null;
-  }[];
+  enrollmentPagination: ReactNode;
+  draftPagination: ReactNode;
 };
+type DraftDetail = NonNullable<Awaited<ReturnType<typeof loadInvoiceDraft>>>;
 type Result = Awaited<ReturnType<typeof executeInvoiceDraftAction>>;
 type Line = Extract<Result, { lines: unknown }>["lines"][number];
 type Edit = {
@@ -58,10 +38,9 @@ type Edit = {
 export function InvoiceDraftEditor({
   locale,
   enrollments,
-  terms,
   drafts,
-  snapshots,
-  categories,
+  enrollmentPagination,
+  draftPagination,
 }: Props) {
   const fr = locale === "fr";
   const tr = (f: string, e: string) => (fr ? f : e);
@@ -71,19 +50,23 @@ export function InvoiceDraftEditor({
   const [term, setTerm] = useState("");
   const [day, setDay] = useState("");
   const [currency, setCurrency] = useState<FeeCurrency>("XOF");
-  const [draftId, setDraftId] = useState("");
+  const [detail, setDetail] = useState<DraftDetail | null>(null);
+  const [terms, setTerms] = useState<{ id: string; name: string }[]>([]);
+  const [termsReady, setTermsReady] = useState(false);
   const [request, setRequest] = useState("");
   const [lines, setLines] = useState<Line[] | null>(null);
   const [optional, setOptional] = useState<string[]>([]);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [message, setMessage] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const selected = enrollments.find(({ id }) => id === enrollment);
-  const draft = drafts.find(({ id }) => id === draftId);
-  const category = categories.find(
-    (item) => item.enrollment_id === enrollment,
-  )?.billing_categories;
-
+  const enrollmentOptions =
+    detail && !enrollments.some(({ id }) => id === detail.enrollment.id)
+      ? [...enrollments, detail.enrollment]
+      : enrollments;
+  const selected = enrollmentOptions.find(({ id }) => id === enrollment);
+  const draft = detail?.draft;
+  const snapshots = detail?.snapshots ?? [];
+  const category = selected?.enrollment_billing_categories?.billing_categories;
   function invalidatePreview() {
     setLines(null);
     setOptional([]);
@@ -91,17 +74,33 @@ export function InvoiceDraftEditor({
     setRequest("");
   }
 
-  function openDraft(item: Draft) {
-    setDraftId(item.id);
-    setEnrollment(item.enrollment_id);
-    setDay(item.billing_date);
-    setTerm(item.term_id ?? "");
-    if (item.currency in feeCurrencies)
-      setCurrency(item.currency as FeeCurrency);
-    setConfirmDiscard(false);
-    invalidatePreview();
+  function openDraft(id: string) {
+    start(async () => {
+      try {
+        if (!(await syncDraft(id))) setMessage(errors.unavailable);
+        else setMessage("");
+      } catch {
+        setMessage(errors.unavailable);
+      }
+    });
   }
 
+  async function syncDraft(id: string) {
+    const next = await loadInvoiceDraft(id);
+    if (!next || !(next.draft.currency in feeCurrencies)) return false;
+    const options = await loadInvoiceTerms(next.enrollment.year_id);
+    if (!options) return false;
+    setDetail(next);
+    setEnrollment(next.enrollment.id);
+    setDay(next.draft.billing_date);
+    setTerm(next.draft.term_id ?? "");
+    setCurrency(next.draft.currency as FeeCurrency);
+    setTerms(options);
+    setTermsReady(true);
+    setConfirmDiscard(false);
+    invalidatePreview();
+    return true;
+  }
   const errors = {
     denied: tr("Accès refusé.", "Access denied."),
     stale: tr(
@@ -124,6 +123,14 @@ export function InvoiceDraftEditor({
       "La sélection contient des frais indisponibles ou aucun frais.",
       "The selection contains unavailable fees or no fees.",
     ),
+    ambiguous: tr(
+      "Des règles de frais de même priorité sont incompatibles.",
+      "Fee rules of equal priority conflict.",
+    ),
+    previewLimit: tr(
+      "Trop de frais correspondent à cette facturation.",
+      "Too many fees match this billing context.",
+    ),
     invalid: tr("Vérifiez les champs.", "Check the fields."),
     unavailable: tr(
       "Service temporairement indisponible.",
@@ -134,7 +141,7 @@ export function InvoiceDraftEditor({
   function run(operation: "preview" | "create" | "recalculate" | "discard") {
     if (busy) return;
     setMessage("");
-    if (operation !== "discard" && (!selected || !day)) {
+    if (operation !== "discard" && (!selected || !day || !termsReady)) {
       setMessage(errors.invalid);
       return;
     }
@@ -142,10 +149,10 @@ export function InvoiceDraftEditor({
     if (operation === "create" || operation === "recalculate") {
       for (const [id, edit] of Object.entries(edits)) {
         if (!edit.value && !edit.reason) continue;
-        const amount = parseFeeAmount(
-          edit.value,
-          edit.kind === "percent" ? "USD" : currency,
-        );
+        const amount =
+          edit.kind === "percent"
+            ? parseDraftPercentage(edit.value)
+            : parseFeeAmount(edit.value, currency);
         if (amount === null || amount === 0n || !edit.reason.trim()) {
           setMessage(errors.invalid);
           return;
@@ -186,12 +193,7 @@ export function InvoiceDraftEditor({
         }
         if (result.lines) {
           if (draft && !lines) {
-            const previous = snapshots.filter(
-              (line) =>
-                line.draft_id === draft.id &&
-                line.snapshot_revision === draft.revision,
-            );
-            const prior = new Map(previous.map((line) => [line.fee_id, line]));
+            const prior = new Map(snapshots.map((line) => [line.fee_id, line]));
             const available = result.lines.filter(
               (line) =>
                 line.availability === "available" && prior.has(line.fee_id),
@@ -207,11 +209,10 @@ export function InvoiceDraftEditor({
               if (saved?.adjustment_kind && saved.adjustment_value !== null) {
                 restored[line.fee_id] = {
                   kind: saved.adjustment_kind,
-                  value: feeAmountText(
-                    String(saved.adjustment_value),
-                    saved.adjustment_kind === "percent" ? "USD" : currency,
-                    locale,
-                  ),
+                  value:
+                    saved.adjustment_kind === "percent"
+                      ? draftPercentageText(saved.adjustment_value, locale)
+                      : feeAmountText(saved.adjustment_value, currency, locale),
                   reason: saved.adjustment_reason ?? "",
                 };
               }
@@ -221,10 +222,25 @@ export function InvoiceDraftEditor({
           setLines(result.lines);
           return;
         }
+        setDetail(null);
+        if (operation === "discard") {
+          setConfirmDiscard(false);
+          invalidatePreview();
+        } else if (!(await syncDraft(result.draftId).catch(() => false))) {
+          setEnrollment("");
+          setTerms([]);
+          setTermsReady(false);
+          invalidatePreview();
+          setMessage(
+            tr(
+              "Brouillon enregistré. Rouvrez-le pour continuer.",
+              "Draft saved. Reopen it to continue.",
+            ),
+          );
+          router.refresh();
+          return;
+        }
         setMessage(tr("Brouillon enregistré.", "Draft updated."));
-        setDraftId(operation === "discard" ? "" : result.draftId);
-        setConfirmDiscard(false);
-        invalidatePreview();
         router.refresh();
       } catch {
         setMessage(errors.unavailable);
@@ -246,7 +262,6 @@ export function InvoiceDraftEditor({
       "Une période est requise",
       "An academic term is required",
     ),
-    other_currency: tr("Autre devise", "Different currency"),
   };
 
   return (
@@ -262,37 +277,43 @@ export function InvoiceDraftEditor({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => openDraft(item)}
+                onClick={() => openDraft(item.id)}
+                disabled={busy}
               >
-                {enrollments.find(({ id }) => id === item.enrollment_id)
-                  ?.students?.code ?? tr("Élève", "Student")}{" "}
-                · {item.billing_date} · {item.currency}
+                {item.studentCode ?? tr("Élève", "Student")} ·{" "}
+                {item.billing_date} · {item.currency}
               </Button>
             </li>
           ))}
         </ul>
+        {draftPagination}
+        {detail && (
+          <p>
+            {tr("Total enregistré", "Saved total")} ·{" "}
+            {feeAmountText(detail.totalMinor, currency, locale)} {currency}
+          </p>
+        )}
         {draft && (
           <ul className="grid gap-1">
-            {snapshots
-              .filter(
-                (line) =>
-                  line.draft_id === draft.id &&
-                  line.snapshot_revision === draft.revision,
-              )
-              .map((line, index) => (
-                <li key={index}>
-                  {fr ? line.label_fr : line.label_en} ·{" "}
-                  {feeAmountText(String(line.total_minor), currency, locale)}{" "}
-                  {currency}
-                </li>
-              ))}
+            {snapshots.map((line) => (
+              <li key={line.fee_id}>
+                {fr ? line.label_fr : line.label_en} ·{" "}
+                {feeAmountText(line.total_minor, currency, locale)} {currency}
+              </li>
+            ))}
           </ul>
         )}
         <Button
           type="button"
           variant="secondary"
+          disabled={busy}
           onClick={() => {
-            setDraftId("");
+            setDetail(null);
+            if (!enrollments.some(({ id }) => id === enrollment)) {
+              setEnrollment("");
+              setTerms([]);
+              setTermsReady(false);
+            }
             setConfirmDiscard(false);
             invalidatePreview();
           }}
@@ -311,13 +332,33 @@ export function InvoiceDraftEditor({
             disabled={Boolean(draft)}
             value={enrollment}
             onChange={(event) => {
-              setEnrollment(event.target.value);
+              const item = enrollmentOptions.find(
+                ({ id }) => id === event.target.value,
+              );
+              setEnrollment(item?.id ?? "");
+              setTerms([]);
+              setTermsReady(false);
               setTerm("");
               invalidatePreview();
+              if (item)
+                start(async () => {
+                  try {
+                    const options = await loadInvoiceTerms(item.year_id);
+                    if (!options) {
+                      setMessage(errors.unavailable);
+                      return;
+                    }
+                    setTerms(options);
+                    setTermsReady(true);
+                    setMessage("");
+                  } catch {
+                    setMessage(errors.unavailable);
+                  }
+                });
             }}
           >
             <option value="">{tr("Choisir…", "Select…")}</option>
-            {enrollments.map((item) => (
+            {enrollmentOptions.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.students?.code} · {item.students?.name} ·{" "}
                 {item.academic_years?.name}
@@ -325,6 +366,7 @@ export function InvoiceDraftEditor({
             ))}
           </select>
         </label>
+        {enrollmentPagination}
         <label className="grid gap-1">
           {tr("Période de facturation", "Billing period")}
           <select
@@ -338,13 +380,11 @@ export function InvoiceDraftEditor({
             <option value="">
               {tr("Année entière", "Full academic year")}
             </option>
-            {terms
-              .filter((item) => item.year_id === selected?.year_id)
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
+            {terms.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
           </select>
         </label>
         <label className="grid gap-1">
@@ -413,14 +453,15 @@ export function InvoiceDraftEditor({
                 >
                   <h3 className="font-semibold break-words">{title}</h3>
                   <p>
-                    {line.availability === "other_currency"
-                      ? availability.other_currency
-                      : feeAmountText(line.amount_minor, currency, locale) +
-                        " " +
-                        currency}
+                    {feeAmountText(line.amount_minor, line.currency, locale)}{" "}
+                    {line.currency}
                   </p>
                   <p>
-                    {availability[line.availability]} ·{" "}
+                    {line.availability === "other_currency"
+                      ? tr("Brouillon requis en ", "Draft required in ") +
+                        line.currency
+                      : availability[line.availability]}{" "}
+                    ·{" "}
                     {line.mandatory
                       ? tr("Obligatoire", "Mandatory")
                       : tr("Facultatif", "Optional")}

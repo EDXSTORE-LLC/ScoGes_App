@@ -1,83 +1,97 @@
+import Link from "next/link";
 import { getRequestLocale } from "@/i18n/server";
 import { tenantPermissionContext } from "@/lib/auth/tenant-permission";
 import { InvoiceDraftEditor } from "@/modules/billing/draft-editor";
+import {
+  billingEnrollmentColumns,
+  type BillingEnrollment,
+} from "@/modules/billing/draft-read-model";
 
-type Enrollment = {
+const pageSize = 25;
+
+function pageNumber(value: string | string[] | undefined) {
+  return typeof value === "string" && /^[1-9]\d{0,6}$/.test(value)
+    ? Number(value)
+    : 1;
+}
+
+type DraftListItem = {
   id: string;
-  year_id: string;
-  students: { code: string; name: string } | null;
-  academic_years: { name: string } | null;
+  billing_date: string;
+  currency: string;
+  enrollments: { students: { code: string } | null } | null;
 };
 
-export default async function InvoiceDraftsPage() {
+export default async function InvoiceDraftsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ enrollments?: string; drafts?: string }>;
+}) {
   const locale = await getRequestLocale();
   const fr = locale === "fr";
+  const params = await searchParams;
+  const enrollmentPage = pageNumber(params.enrollments);
+  const draftPage = pageNumber(params.drafts);
   const ctx = await tenantPermissionContext("invoices.read");
   if (!ctx)
     return <p role="status">{fr ? "Accès refusé." : "Access denied."}</p>;
   const tenant = ctx.membership.tenantId;
-  const [enrollments, terms, drafts, categories] = await Promise.all([
+  const [enrollments, drafts] = await Promise.all([
     ctx.client
       .from("enrollments")
-      .select("id,year_id,students(code,name),academic_years(name)")
+      .select(billingEnrollmentColumns)
       .eq("tenant_id", tenant)
       .order("id")
-      .limit(100)
-      .returns<Enrollment[]>(),
-    ctx.client
-      .from("academic_terms")
-      .select("id,year_id,name")
-      .eq("tenant_id", tenant)
-      .eq("status", "active")
-      .order("starts_on")
-      .limit(500),
+      .range((enrollmentPage - 1) * pageSize, enrollmentPage * pageSize)
+      .returns<BillingEnrollment[]>(),
     ctx.client
       .from("invoice_drafts")
-      .select("id,enrollment_id,year_id,term_id,billing_date,currency,revision")
+      .select("id,billing_date,currency,enrollments(students(code))")
       .eq("tenant_id", tenant)
       .is("discarded_at", null)
       .order("created_at", { ascending: false })
-      .limit(100),
-    ctx.client
-      .from("enrollment_billing_categories")
-      .select("enrollment_id,billing_categories(label_fr,label_en)")
-      .eq("tenant_id", tenant)
-      .limit(500)
-      .returns<
-        {
-          enrollment_id: string;
-          billing_categories: { label_fr: string; label_en: string } | null;
-        }[]
-      >(),
+      .order("id")
+      .range((draftPage - 1) * pageSize, draftPage * pageSize)
+      .returns<DraftListItem[]>(),
   ]);
-  if (enrollments.error || terms.error || drafts.error || categories.error)
+  if (enrollments.error || drafts.error)
     return (
       <p role="status">
         {fr ? "Brouillons indisponibles." : "Drafts unavailable."}
       </p>
     );
 
-  const draftLines = drafts.data.length
-    ? await ctx.client
-        .from("invoice_draft_lines")
-        .select(
-          "draft_id,snapshot_revision,fee_id,label_fr,label_en,total_minor,adjustment_kind,adjustment_value,adjustment_reason",
-        )
-        .eq("tenant_id", tenant)
-        .in(
-          "draft_id",
-          drafts.data.map(({ id }) => id),
-        )
-        .order("snapshot_revision", { ascending: false })
-        .limit(500)
-    : { data: [], error: null };
-
-  if (draftLines.error)
+  function pagination(
+    kind: "enrollments" | "drafts",
+    page: number,
+    more: boolean,
+  ) {
+    const label =
+      kind === "enrollments"
+        ? fr
+          ? "Pages des inscriptions"
+          : "Enrollment pages"
+        : fr
+          ? "Pages des brouillons"
+          : "Draft pages";
+    const href = (next: number) => ({
+      pathname: "/dashboard/billing/drafts",
+      query: {
+        locale,
+        enrollments: String(kind === "enrollments" ? next : enrollmentPage),
+        drafts: String(kind === "drafts" ? next : draftPage),
+      },
+    });
     return (
-      <p role="status">
-        {fr ? "Lignes indisponibles." : "Draft lines unavailable."}
-      </p>
+      <nav className="flex flex-wrap gap-3" aria-label={label}>
+        {page > 1 && (
+          <Link href={href(page - 1)}>{fr ? "Précédente" : "Previous"}</Link>
+        )}
+        {(page > 1 || more) && <span>Page {page}</span>}
+        {more && <Link href={href(page + 1)}>{fr ? "Suivante" : "Next"}</Link>}
+      </nav>
     );
+  }
 
   return (
     <section className="grid min-w-0 gap-4">
@@ -85,12 +99,25 @@ export default async function InvoiceDraftsPage() {
         {fr ? "Brouillons de factures" : "Invoice drafts"}
       </h1>
       <InvoiceDraftEditor
+        key={enrollmentPage + ":" + draftPage}
         locale={locale}
-        enrollments={enrollments.data}
-        terms={terms.data}
-        categories={categories.data}
-        drafts={drafts.data}
-        snapshots={draftLines.data ?? []}
+        enrollments={enrollments.data.slice(0, pageSize)}
+        drafts={drafts.data
+          .slice(0, pageSize)
+          .map(({ enrollments, ...draft }) => ({
+            ...draft,
+            studentCode: enrollments?.students?.code ?? null,
+          }))}
+        enrollmentPagination={pagination(
+          "enrollments",
+          enrollmentPage,
+          enrollments.data.length > pageSize,
+        )}
+        draftPagination={pagination(
+          "drafts",
+          draftPage,
+          drafts.data.length > pageSize,
+        )}
       />
     </section>
   );

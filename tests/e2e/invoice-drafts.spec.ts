@@ -139,6 +139,16 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
               ],
             );
           }
+          const {
+            rows: [external],
+          } = await db.query(
+            "insert into fee_definitions(tenant_id,code) values($1,'currency-obligation') returning id",
+            [tenant.data],
+          );
+          await db.query(
+            "insert into fee_rule_versions(tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence) values($1,$2,$3,null,current_date,current_date+30,'XOF',25,'Défaut','Default',true,'once'),($1,$2,$3,$4,current_date,current_date+30,'USD',999999999999999,'Activité','Activity',true,'once')",
+            [tenant.data, external.id, year.id, student.id],
+          );
           await db.query("commit");
 
           await page.setViewportSize({ width, height: 844 });
@@ -191,8 +201,28 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
             name: tr("Aperçu des frais", "Fee preview"),
           });
           await expect(
-            fees.getByText(locale === "fr" ? /Obligatoire/ : /Mandatory/),
+            fees.getByText(
+              tr("Disponible · Obligatoire", "Available · Mandatory"),
+              { exact: true },
+            ),
           ).toBeVisible();
+          await expect(
+            fees.getByText(
+              tr(
+                "Brouillon requis en USD · Obligatoire",
+                "Draft required in USD · Mandatory",
+              ),
+            ),
+          ).toBeVisible();
+          await expect(
+            fees.getByText(tr("9999999999999,99 USD", "9999999999999.99 USD")),
+          ).toBeVisible();
+          await expect(
+            fees.getByRole("heading", {
+              name: tr("Défaut", "Default"),
+              exact: true,
+            }),
+          ).toHaveCount(0);
           const optional = fees.getByRole("checkbox", {
             name: tr("Inclure Fournitures", "Include Materials"),
           });
@@ -205,7 +235,14 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
           const reason = fees
             .getByLabel(tr("Motif", "Reason"), { exact: true })
             .first();
-          await value.fill("100");
+          await fees
+            .getByRole("combobox", {
+              name: tr("Ajustement", "Adjustment"),
+              exact: true,
+            })
+            .first()
+            .selectOption("percent");
+          await value.fill(tr("2,50", "2.50"));
           await reason.fill("Synthetic adjustment");
           await button("Créer le brouillon", "Create draft").click();
           const saved = tr("Brouillon enregistré.", "Draft updated.");
@@ -226,13 +263,18 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
           await draft.click();
           await preview.click();
           await expect(optional).toBeChecked();
-          await expect(value).toHaveValue("100");
+          await expect(value).toHaveValue(tr("2,50", "2.50"));
           await expect(reason).toHaveValue("Synthetic adjustment");
-          await value.fill("200");
+          await value.fill(tr("3,50", "3.50"));
           await button("Recalculer explicitement", "Recalculate draft").click();
           await expect(status).toHaveText(saved);
           await preview.click();
-          await expect(value).toHaveValue("200");
+          await expect(value).toHaveValue(tr("3,50", "3.50"));
+          await value.fill(tr("4,50", "4.50"));
+          await button("Recalculer explicitement", "Recalculate draft").click();
+          await expect(status).toHaveText(saved);
+          await preview.click();
+          await expect(value).toHaveValue(tr("4,50", "4.50"));
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
           ).toBeLessThanOrEqual(width);
@@ -249,6 +291,33 @@ if (env.CI_ENFORCE_INTEGRATION === "1") {
           await discard.click();
           await expect(status).toHaveText(saved);
           await expect(draft).toHaveCount(0);
+          if (locale === "en" && width === 312) {
+            await db.query(
+              "with extra as (insert into students(tenant_id,code,first_name,last_name) select $1,'more-'||n,'Additional','Student' from generate_series(1,26) n returning id) insert into enrollments(tenant_id,student_id,year_id,level_id,status) select $1,id,$2,$3,'active' from extra",
+              [tenant.data, year.id, level.id],
+            );
+            await db.query(
+              "select save_invoice_draft($1,$2,e.id,$3,null,current_date+2,'XOF',null,null,gen_random_uuid(),array[]::uuid[],'{}'::jsonb) from enrollments e join students s on (s.tenant_id,s.id)=(e.tenant_id,e.student_id) where e.tenant_id=$2 and s.code like 'more-%'",
+              [actor, tenant.data, year.id],
+            );
+            await page.reload();
+            const enrollmentPages = page.getByRole("navigation", {
+              name: "Enrollment pages",
+            });
+            const draftPages = page.getByRole("navigation", {
+              name: "Draft pages",
+            });
+            await expect(enrollment.getByRole("option")).toHaveCount(26);
+            await enrollmentPages.getByRole("link", { name: "Next" }).click();
+            await expect(enrollment.getByRole("option")).toHaveCount(3);
+            await draftPages.getByRole("link", { name: "Next" }).click();
+            await expect(
+              page.getByRole("button", { name: /more-.*XOF/ }),
+            ).toHaveCount(1);
+            await page.getByRole("button", { name: /more-.*XOF/ }).click();
+            await expect(page.getByText("Tuition · 5000 XOF")).toBeVisible();
+            await expect(enrollment).toBeDisabled();
+          }
         } finally {
           await db.end();
           await admin.auth.admin.deleteUser(actor);
