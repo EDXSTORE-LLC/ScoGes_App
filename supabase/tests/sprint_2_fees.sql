@@ -474,3 +474,205 @@ begin
     raise exception 'invoice_failed_mutation_not_atomic';
   end if;
 end $$;
+
+-- Isolate these extra invoice operations from callers that reuse the base fixture.
+do $test$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  existing public.invoice_drafts%rowtype;
+  student uuid;
+  fee uuid;
+  winner uuid;
+  usd_draft uuid;
+  exclusion_name text;
+begin
+  begin
+    select * into strict existing from public.invoice_drafts
+    where tenant_id = tenant and discarded_at is null;
+    select e.student_id into strict student from public.enrollments e
+    where e.id = existing.enrollment_id;
+    insert into public.membership_roles(membership_id, role_id)
+    select current_setting('test.membership_a')::uuid,id from public.roles where key = 'tenant_admin';
+    perform set_config('request.jwt.claim.sub', actor::text, true);
+
+    insert into public.fee_definitions(tenant_id,code)
+    values (tenant,'invoice-currency-precedence') returning id into fee;
+    insert into public.fee_rule_versions
+      (tenant_id,fee_id,year_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+    values (tenant,fee,existing.year_id,existing.billing_date,existing.billing_date,
+            'XOF',50,'Défaut','Default',true,'once');
+    insert into public.fee_rule_versions
+      (tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+    values (tenant,fee,existing.year_id,student,existing.billing_date,existing.billing_date,
+            'USD',999999999999999,'Élève','Student',true,'once') returning id into winner;
+
+    if not exists (
+      select 1 from public.preview_invoice_draft_fees(actor, tenant, existing.enrollment_id,
+        existing.year_id,null,existing.billing_date,'XOF',existing.id) p
+      where p.fee_id=fee and p.rule_version_id=winner and p.mandatory
+        and p.currency='USD' and p.amount_minor='999999999999999' and p.availability='other_currency'
+    ) then raise exception 'invoice_currency_precedence_preview_wrong'; end if;
+    perform public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+      null,existing.billing_date,'XOF',existing.id,existing.revision,null,array[]::uuid[],'{}'::jsonb);
+    if exists (select 1 from public.invoice_draft_lines l where l.draft_id=existing.id and l.fee_id=fee) then
+      raise exception 'invoice_cross_currency_fallback_saved';
+    end if;
+
+    usd_draft := public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+      null,existing.billing_date,'USD',null,null,gen_random_uuid(),array[]::uuid[],'{}'::jsonb);
+    if not exists (
+      select 1 from public.invoice_draft_lines l where l.draft_id=usd_draft and l.fee_id=fee
+        and l.rule_version_id=winner and l.currency='USD' and l.minor_unit_scale=2
+        and l.total_minor=999999999999999
+    ) then raise exception 'invoice_selected_currency_snapshot_wrong'; end if;
+
+    begin
+      insert into public.fee_rule_versions
+        (tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+      values (tenant,fee,existing.year_id,student,existing.billing_date,existing.billing_date,
+              'EUR',100,'Conflit','Conflict',true,'once');
+      raise exception 'invoice_equal_scope_overlap_allowed';
+    exception when exclusion_violation then null;
+    end;
+
+    -- Exercise the resolver's defense in depth on an otherwise unreachable legacy
+    -- state. The enclosing subtransaction rolls back this test-only DDL and data.
+    select conname into strict exclusion_name from pg_constraint
+    where conrelid = 'public.fee_rule_versions'::regclass and contype = 'x';
+    execute format('alter table public.fee_rule_versions drop constraint %I', exclusion_name);
+    insert into public.fee_rule_versions
+      (tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+    values (tenant,fee,existing.year_id,student,existing.billing_date,existing.billing_date,
+            'EUR',100,'Conflit','Conflict',true,'once');
+    begin
+      perform public.preview_invoice_draft_fees(actor,tenant,existing.enrollment_id,
+        existing.year_id,null,existing.billing_date,'USD',usd_draft);
+      raise exception 'invoice_ambiguous_preview_succeeded';
+    exception when check_violation then
+      if sqlerrm <> 'invoice_fee_applicability_ambiguous' then raise; end if;
+    end;
+    begin
+      perform public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+        null,existing.billing_date,'USD',usd_draft,1,null,array[]::uuid[],'{}'::jsonb);
+      raise exception 'invoice_ambiguous_recalculation_succeeded';
+    exception when check_violation then
+      if sqlerrm <> 'invoice_fee_applicability_ambiguous' then raise; end if;
+    end;
+    if (select revision from public.invoice_drafts where id=usd_draft) <> 1
+      or (select count(*) from app_private.invoice_fee_reservations where draft_id=usd_draft) <> 1
+      or (select count(*) from public.audit_events where target_id=usd_draft) <> 1 then
+      raise exception 'invoice_ambiguous_recalculation_not_atomic';
+    end if;
+    raise sqlstate 'P9001';
+  exception when sqlstate 'P9001' then null;
+  end;
+end $test$;
+
+do $test$
+declare
+  tenant uuid := current_setting('test.tenant_a')::uuid;
+  actor uuid := current_setting('test.user_a')::uuid;
+  existing public.invoice_drafts%rowtype;
+  student uuid;
+  candidate record;
+  rule record;
+  changing_fee uuid;
+  reversed_fee uuid;
+  usd_draft uuid;
+  before_audit bigint;
+  day date;
+begin
+  begin
+    select * into strict existing from public.invoice_drafts
+    where tenant_id = tenant and discarded_at is null;
+    select e.student_id into strict student from public.enrollments e
+    where e.id = existing.enrollment_id;
+    day := existing.billing_date;
+    insert into public.membership_roles(membership_id, role_id)
+    select current_setting('test.membership_a')::uuid,id from public.roles where key = 'tenant_admin';
+    perform set_config('request.jwt.claim.sub', actor::text, true);
+
+    for candidate in select * from (values
+        ('reversed','USD','XOF',false),
+        ('same-currency','XOF','XOF',true),
+        ('shifting','XOF','USD',true)
+      ) cases(code, default_currency, winning_currency, mandatory)
+    loop
+      insert into public.fee_definitions(tenant_id,code)
+      values (tenant,'b16-' || candidate.code) returning id into rule;
+      insert into public.fee_rule_versions
+        (tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+      values
+        (tenant,rule.id,existing.year_id,null,day,day,candidate.default_currency,250,'Défaut','Default',true,'once'),
+        (tenant,rule.id,existing.year_id,student,day,day,candidate.winning_currency,125,'Élève','Student',candidate.mandatory,'once');
+
+      if not exists (
+        select 1 from public.preview_invoice_draft_fees(actor,tenant,existing.enrollment_id,
+          existing.year_id,null,day,'XOF',existing.id) p
+        where p.fee_id=rule.id and p.currency=candidate.winning_currency
+          and p.amount_minor='125' and p.mandatory=candidate.mandatory
+          and p.availability=case candidate.winning_currency when 'XOF' then 'available' else 'other_currency' end
+      ) then raise exception 'b16_winning_scope_wrong'; end if;
+      if candidate.code='reversed' and not exists (
+        select 1 from public.preview_invoice_draft_fees(actor,tenant,existing.enrollment_id,
+          existing.year_id,null,day,'USD',null) p
+        where p.fee_id=rule.id and p.currency='XOF' and not p.mandatory and p.availability='other_currency'
+      ) then raise exception 'b16_reversed_currency_wrong'; end if;
+      if candidate.code='shifting' then changing_fee:=rule.id; end if;
+      if candidate.code='reversed' then reversed_fee:=rule.id; end if;
+    end loop;
+
+    usd_draft := public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+      null,day,'USD',null,null,gen_random_uuid(),array[]::uuid[],'{}'::jsonb);
+    if (select array_agg(f.code order by f.code)
+        from public.invoice_draft_lines l join public.fee_definitions f on f.id=l.fee_id
+        where l.draft_id=usd_draft) is distinct from array['b16-shifting']::text[] then
+      raise exception 'b16_usd_creation_mixed_currencies';
+    end if;
+    perform public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+      null,day,'XOF',existing.id,existing.revision,null,array[]::uuid[],'{}'::jsonb);
+    if (select array_agg(f.code order by f.code)
+        from public.invoice_draft_lines l join public.fee_definitions f on f.id=l.fee_id
+        where l.draft_id=existing.id and l.snapshot_revision=existing.revision+1)
+        is distinct from array['b16-same-currency','invoice-test-fee']::text[] then
+      raise exception 'b16_xof_recalculation_wrong';
+    end if;
+
+    perform public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+      null,day,'XOF',existing.id,existing.revision+1,null,array[reversed_fee],'{}'::jsonb);
+    if not exists (select 1 from public.invoice_draft_lines
+      where draft_id=existing.id and snapshot_revision=existing.revision+2
+        and fee_id=reversed_fee and currency='XOF' and total_minor=125) then
+      raise exception 'b16_optional_authoritative_rule_not_saved';
+    end if;
+    insert into public.fee_rule_versions
+      (tenant_id,fee_id,year_id,student_id,starts_on,ends_on,currency,amount_minor,label_fr,label_en,mandatory,cadence)
+    values (tenant,changing_fee,existing.year_id,student,day+1,day+1,'XOF',75,'Élève','Student',false,'once');
+    if not exists (
+      select 1 from public.preview_invoice_draft_fees(actor,tenant,existing.enrollment_id,
+        existing.year_id,null,day+1,'XOF',existing.id) p
+      where p.fee_id=changing_fee and p.currency='XOF' and p.availability='reserved'
+    ) then raise exception 'b16_reservation_not_currency_independent'; end if;
+    select count(*) into before_audit from public.audit_events
+    where tenant_id=tenant and action like 'invoice.%';
+    begin
+      perform public.save_invoice_draft(actor,tenant,existing.enrollment_id,existing.year_id,
+        null,day+1,'XOF',existing.id,existing.revision+2,null,array[changing_fee],'{}'::jsonb);
+      raise exception 'b16_duplicate_charge_succeeded';
+    exception when check_violation then
+      if sqlerrm <> 'invoice_selection_unavailable' then raise; end if;
+    end;
+    if (select count(*) from app_private.invoice_fee_reservations
+        where fee_id=changing_fee and draft_id=usd_draft) <> 1
+      or not exists (select 1 from public.invoice_draft_lines
+        where draft_id=usd_draft and fee_id=changing_fee and currency='USD' and total_minor=125)
+      or (select revision from public.invoice_drafts where id=existing.id) <> existing.revision+2
+      or (select count(*) from public.audit_events
+          where tenant_id=tenant and action like 'invoice.%') <> before_audit then
+      raise exception 'b16_rejected_cross_currency_recalculation_not_atomic';
+    end if;
+    raise sqlstate 'P9002';
+  exception when sqlstate 'P9002' then null;
+  end;
+end $test$;

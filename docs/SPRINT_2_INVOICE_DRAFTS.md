@@ -127,3 +127,30 @@ currency-change rejection, snapshot and audit assertions.
 5. Run the complete browser suite and all quality and security checks on the
    final PR head. Record the exact-head CI result before owner review. The full
    invoice milestone stays incomplete.
+
+## B16 — Global Fee Precedence and Currency Integrity
+
+- B1 precedence is global for a fee occurrence. For example, a USD student
+  rule supersedes an overlapping XOF year default. The XOF preview shows the
+  winning obligation, its exact USD amount and that it requires a USD draft.
+  Saving and recalculating consume the same resolver. They neither substitute
+  the XOF default nor convert currencies. The reservation remains unique across
+  currencies. Other eligible fees in the selected currency can be drafted independently. Any matched equal-priority conflict fails closed, including a
+  conflict at a lower matching scope.
+
+## PR #25 draft reliability corrections
+
+- The preview and immutable snapshot serialize individual money values as
+  decimal strings. The saved total uses bigint arithmetic over lines with
+  matching currency and scale. Percentages use basis points and round HALF UP.
+- Enrollment and draft lists page independently in groups of 25. The editor
+  retrieves only the selected draft revision, up to the existing 500-line
+  bound, plus its enrollment, category and academic terms. An out-of-page
+  enrollment can still be restored from a permitted draft. A refresh failure
+  after a successful write asks the user to reopen the draft without retrying
+  the mutation.
+- The append-only review migration adds a service-only preview projection and
+  retains the existing authorization and reservation constraints. Disposable
+  SQL exercises the exact near-limit snapshot, cross-currency precedence,
+  equal-priority ambiguity, and preservation of revision, reservation and audit
+  after a rejected recalculation.
